@@ -1,0 +1,90 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Faculty — grades · ML Virtual Lab</title>
+<link rel="stylesheet" href="assets/css/lab.css">
+<style>.fbox{background:#fff;border:1px solid var(--line);border-radius:10px;padding:14px 18px;margin:14px 0}.fbox h2{font-size:17px;margin:0 0 8px;color:var(--navy)}.fbox input{padding:7px 10px;border:1px solid var(--line);border-radius:7px;font:inherit}.fbox .cbtn{width:auto;display:inline-block;padding:7px 16px;margin:4px 4px 4px 0}.gwrap{overflow-x:auto}.gwrap table td,.gwrap table th{white-space:nowrap}.muted{color:var(--muted);font-size:14px}</style>
+</head>
+<body>
+<section class="hero" style="padding:22px 28px">
+  <div class="meta"><a href="index.html" style="color:#cfe1ff">← Machine Learning Virtual Lab</a></div>
+  <h1 style="font-size:24px">Faculty — student grades</h1>
+  <p>Class grade sheet, report verification and classroom mode.</p>
+</section>
+<div class="wrap" style="max-width:1200px">
+  <div class="fbox" id="login">
+    <h2>Faculty passcode</h2>
+    <input type="password" id="pw" placeholder="passcode"> <button class="cbtn" id="go" type="button">Open</button> <span id="pmsg" class="bad-t"></span>
+  </div>
+  <div id="tools" style="display:none">
+    <div class="fbox">
+      <h2>1 · Class grades (from the Google Sheet)</h2>
+      <div id="g-off" class="muted" style="display:none">Online grading is not connected yet: <code>ENDPOINT</code> in <code>assets/js/gate.js</code> is empty. Follow <i>backend/SETUP.md</i> (10 minutes, one time) — after that every student's marks appear here and in your Google Sheet automatically. Meanwhile use section 2.</div>
+      <div id="g-on">
+        <input type="password" id="fkey" placeholder="faculty key (from Code.gs)"> <button class="cbtn" id="load" type="button">Load grades</button>
+        <button class="cbtn ghost" id="csv" type="button" disabled>Download CSV</button> <span id="gmsg" class="muted"></span>
+        <div class="muted" style="margin-top:4px">Marks = first-submission marks of each completed experiment (max 10). "attempted" = graded but not yet completed. The same table is in the <b>Grades</b> tab of your Google Sheet; every submission is in the <b>Log</b> tab.</div>
+        <div class="gwrap" id="gout"></div>
+      </div>
+    </div>
+    <div class="fbox">
+      <h2>2 · Verify pasted progress reports</h2>
+      <p class="muted">Paste one or more reports that students downloaded. Codes are checked against USN and marks; edited marks show as INVALID.</p>
+      <textarea class="rep" id="rep" placeholder="Machine Learning (SETE10) — Virtual Lab progress report …"></textarea>
+      <button class="cbtn" id="ver" type="button">Verify</button> <button class="cbtn ghost" id="vcsv" type="button" disabled>Download CSV</button>
+      <div class="gwrap" id="vout"></div>
+    </div>
+    <div class="fbox">
+      <h2>3 · Classroom / demo mode on this browser</h2>
+      <p class="muted">Unlocks every experiment on this computer only (projector, lab PC). Students' browsers are not affected.</p>
+      <button class="cbtn" id="fon" type="button">Unlock all on this browser</button> <button class="cbtn ghost" id="foff" type="button">Return to normal</button> <span id="fmsg"></span>
+    </div>
+    <div class="fbox">
+      <h2>4 · Change the passcode</h2>
+      <p style="font-size:14px">New passcode: <input id="np" placeholder="new passcode"> <button class="cbtn ghost" id="hp" type="button">Make hash</button> <code id="hout"></code></p>
+      <p class="muted">Put the hash in <code>assets/js/gate.js</code> → <code>FACULTY_HASH</code>. Change <code>SALT</code> in gate.js <b>and</b> in Code.gs each semester so old codes stop verifying. The faculty key that unlocks the grade sheet lives only in your Apps Script (Code.gs), not on the public site.</p>
+    </div>
+  </div>
+</div>
+<footer class="foot">Machine Learning Virtual Lab · Dept. of ETE, SIT Tumakuru</footer>
+<script src="assets/js/gate.js"></script>
+<script>
+(function () {
+  const $ = (id) => document.getElementById(id), esc = Gate.esc, E = Gate.EXPS;
+  let pass = '', lastCSV = '', lastVCSV = '';
+  const toCSV = (rows) => rows.map((r) => r.map((c) => { const s = String(c === null || c === undefined ? '' : c); return /[",\n]/.test(s) ? '"' + s.replace(/"/g, '""') + '"' : s; }).join(',')).join('\n');
+  function download(name, text) { try { const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([text], { type: 'text/csv' })); a.download = name; a.click(); } catch (e) { /* ignore */ } }
+  $('go').onclick = () => { if (Gate.checkPass($('pw').value)) { pass = $('pw').value; $('login').style.display = 'none'; $('tools').style.display = ''; if (!Gate.ENDPOINT) { $('g-off').style.display = ''; $('g-on').style.display = 'none'; } } else $('pmsg').textContent = 'Wrong passcode.'; };
+  $('pw').onkeydown = (e) => { if (e.key === 'Enter') $('go').click(); };
+  function table(head, rows, numFrom) {
+    return '<table class="dtab grade-tab"><thead><tr>' + head.map((h, i) => `<th class="${i >= numFrom ? 'num' : ''}">${esc(h)}</th>`).join('') + '</tr></thead><tbody>' +
+      rows.map((r) => '<tr>' + r.map((c, i) => `<td class="${i >= numFrom ? 'num' : ''}">${esc(c === null || c === undefined ? '' : c)}</td>`).join('') + '</tr>').join('') + '</tbody></table>';
+  }
+  $('load').onclick = () => {
+    $('gmsg').textContent = 'Loading…';
+    Gate.fetchGrades($('fkey').value).then((d) => {
+      if (!d.ok) { $('gmsg').innerHTML = '<span class="bad-t">' + esc(d.error || 'error') + '</span>'; return; }
+      const rows = d.rows.slice().sort((a, b) => String(a[0]).localeCompare(String(b[0])));
+      const head = d.headers.map((h) => String(h)), li = head.indexOf('Last activity');
+      rows.forEach((r) => { if (li >= 0 && r[li]) { const t = new Date(r[li]); r[li] = isNaN(t) ? String(r[li]) : t.toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' }); } });
+      $('gout').innerHTML = table(head, rows, 2); lastCSV = toCSV([head].concat(rows)); $('csv').disabled = false;
+      $('gmsg').textContent = rows.length + ' students · loaded ' + new Date().toLocaleTimeString();
+    }).catch(() => { $('gmsg').innerHTML = '<span class="bad-t">Could not reach the Apps Script. Check ENDPOINT and that the web app is deployed for "Anyone".</span>'; });
+  };
+  $('csv').onclick = () => download('ML_lab_grades.csv', lastCSV);
+  $('ver').onclick = () => {
+    const parts = $('rep').value.split(/(?=Machine Learning \(SETE10\))/).filter((s) => /USN:/.test(s));
+    if (!parts.length) { $('vout').innerHTML = '<span class="bad-t">No report found in the text.</span>'; return; }
+    const head = ['USN', 'Name'].concat(E.map((e) => e.code)).concat(['Valid total', 'Invalid lines']), rows = [];
+    parts.forEach((p) => { const r = Gate.parseReport(p), m = {}; let tot = 0, bad = 0; r.items.forEach((i) => { if (i.ok) { m[i.e.id] = i.marks; tot += i.marks; } else { m[i.e.id] = 'INVALID'; bad++; } }); rows.push([r.usn, r.name].concat(E.map((e) => (m[e.id] === undefined ? '' : m[e.id]))).concat([tot, bad])); });
+    $('vout').innerHTML = table(head, rows, 2); lastVCSV = toCSV([head].concat(rows)); $('vcsv').disabled = false;
+  };
+  $('vcsv').onclick = () => download('ML_lab_reports_verified.csv', lastVCSV);
+  $('fon').onclick = () => { $('fmsg').innerHTML = Gate.setFaculty(pass) ? '<span class="ok-t">All experiments unlocked on this browser.</span>' : '<span class="bad-t">Passcode mismatch.</span>'; };
+  $('foff').onclick = () => { Gate.clearFaculty(); $('fmsg').innerHTML = '<span class="ok-t">Back to sequential mode.</span>'; };
+  $('hp').onclick = () => { $('hout').textContent = Gate.facHash($('np').value); };
+})();
+</script>
+</body>
+</html>

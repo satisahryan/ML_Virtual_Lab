@@ -1,0 +1,80 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Machine Learning — Virtual Lab · SIT Tumakuru</title>
+<meta name="description" content="Fourteen sequential, graded, browser-based machine-learning experiments: hypothesis classes, regression, Bayes, MLE, multivariate classification, PCA, LDA, k-means, EM, hierarchical clustering, k-NN, decision trees, perceptron/SVM and MLP.">
+<link rel="stylesheet" href="assets/css/lab.css">
+</head>
+<body>
+<section class="hero">
+  <div class="meta">Department of Electronics &amp; Telecommunication Engineering · Siddaganga Institute of Technology, Tumakuru</div>
+  <h1>Machine Learning — Virtual Lab</h1>
+  <p>Fourteen interactive experiments that follow the course from learning a class from examples to training a neural network by backpropagation. Every algorithm runs live in your browser — move a slider and the model is retrained on the spot. No installation needed; works on a phone.</p>
+  <p class="meta">SETE10 · VI Semester · Even 2025–26 · Faculty: Dr. Sathisha R N · Text: Alpaydin, <i>Introduction to Machine Learning</i>, 2nd ed.</p>
+</section>
+
+<div class="wrap">
+  <div id="sbar" class="student-bar"></div>
+  <div id="units"></div>
+  <div class="howto">
+    <b>How the lab works.</b> Sign in once with your name and USN. Experiments open <b>one after the other</b>: finish the <i>Lab checkpoint</i> at the bottom of an experiment to unlock the next one. The checkpoint values are personalised for your USN.
+    <br><br><b>Grading.</b> Each experiment is worth <b>10 marks</b>: 5 for completing it and 1 for every checkpoint item (3 numerical answers + 2 concept questions) that is right <b>at your first submission</b>. Fill in all items before you press <i>Submit for grading</i> — the first submission is final. You can then correct your answers until all are right, which unlocks the next experiment. <span id="syncnote"></span>
+    <br><br><b>Your progress is kept in this browser.</b> To continue on another device use <i>Restore from server</i> (or <i>Download report</i> → <i>Import report</i>). Every completed experiment gives a completion code tied to your USN and marks.
+  </div>
+</div>
+<footer class="foot">Machine Learning Virtual Lab · Dr. Sathisha R N · Dept. of ETE, Siddaganga Institute of Technology, Tumakuru · <a href="faculty.html">Faculty</a></footer>
+<script src="assets/js/gate.js"></script>
+<script>
+(function () {
+  const E = Gate.EXPS, esc = Gate.esc, sbar = document.getElementById('sbar'), units = document.getElementById('units');
+  document.getElementById('syncnote').textContent = Gate.ENDPOINT ? 'Your marks are sent automatically to your faculty\'s grade sheet.' : '';
+  Gate.flush();
+  function download(name, text) { const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([text], { type: 'text/plain' })); a.download = name; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 1000); }
+  function render() {
+    const st = Gate.student(), fac = Gate.faculty(), done = E.filter((e) => Gate.isDone(e.id)).length, nx = Gate.nextOpen();
+    sbar.innerHTML = '';
+    if (!st) {
+      sbar.innerHTML = '<div><b style="font-size:17px">Sign in to start</b><div style="color:var(--muted);font-size:14px">Enter your name and USN. E1 opens first; the rest unlock in order.</div></div>';
+      const f = Gate.signInForm(render); sbar.appendChild(f);
+    } else {
+      const pend = Gate.pending();
+      sbar.innerHTML = `<div><div style="font-size:17px"><b>${esc(st.name)}</b> · ${esc(st.usn)}${fac ? ' · <span style="color:#e67700">faculty mode</span>' : ''}</div>
+        <div style="font-size:14px;color:var(--muted)">${done} of ${E.length} completed · marks <b>${Gate.total()} / ${E.length * Gate.MAXM}</b>${nx ? ' · next: <b>' + nx.code + ' · ' + nx.title + '</b>' : ' · 🎉 all done!'}${Gate.ENDPOINT && pend ? ` · ⏳ ${pend} result(s) waiting to sync` : ''}</div>
+        <div class="pbar"><div style="width:${100 * done / E.length}%"></div></div></div>
+        <div class="sb-actions">${nx ? `<a class="cbtn" style="text-decoration:none" href="experiments/${nx.file}">${done ? 'Continue' : 'Start'} → ${nx.code}</a>` : ''}
+        <button class="cbtn ghost" id="b-dl" type="button">Download report</button><button class="cbtn ghost" id="b-cp" type="button">Copy report</button>
+        ${Gate.ENDPOINT ? '<button class="cbtn ghost" id="b-rs" type="button">Restore from server</button>' : ''}<button class="cbtn ghost" id="b-im" type="button">Import report</button><button class="cbtn ghost" id="b-out" type="button">Sign out…</button></div>
+        <div class="sb-more" id="m-rep"><textarea class="rep" id="t-rep" readonly></textarea><span style="font-size:13px;color:var(--muted)" id="cp-msg"></span></div>
+        <div class="sb-more" id="m-im"><textarea class="rep" id="t-im" placeholder="Paste the full text of your progress report here"></textarea><button class="cbtn" id="b-im2" type="button" style="width:auto">Restore progress</button> <span id="im-msg"></span></div>
+        <div class="sb-more" id="m-out"><span style="font-size:14px">Signing out <b>erases the progress stored in this browser</b> (marks already sent to the server are kept). Download your report first.</span> <button class="cbtn" id="b-out2" type="button" style="width:auto;background:var(--bad);border-color:var(--bad)">Erase and sign out</button></div>
+        <div class="sb-more" id="m-rs"><span id="rs-msg" style="font-size:14px"></span></div>`;
+      const $ = (id) => document.getElementById(id);
+      const showRep = (msg) => { $('m-rep').classList.add('on'); $('t-rep').value = Gate.report(); $('cp-msg').textContent = msg; };
+      $('b-dl').onclick = () => { try { download('ML_Lab_' + st.usn + '.txt', Gate.report()); } catch (e) { /* ignore */ } showRep('If no file was saved, copy this text and submit it as instructed.'); };
+      $('b-cp').onclick = () => { showRep(''); try { navigator.clipboard.writeText(Gate.report()).then(() => { $('cp-msg').textContent = 'Copied to clipboard.'; }, () => { $('cp-msg').textContent = 'Select the text above and copy it.'; }); } catch (e) { $('cp-msg').textContent = 'Select the text above and copy it.'; } };
+      $('b-im').onclick = () => $('m-im').classList.toggle('on');
+      $('b-out').onclick = () => $('m-out').classList.toggle('on');
+      $('b-out2').onclick = () => { Gate.resetAll(); render(); };
+      $('b-im2').onclick = () => { const err = Gate.importReport($('t-im').value); if (err) $('im-msg').innerHTML = '<span class="bad-t">' + esc(err) + '</span>'; else render(); };
+      if ($('b-rs')) $('b-rs').onclick = () => { $('m-rs').classList.add('on'); $('rs-msg').textContent = 'Contacting the grade server…'; Gate.restoreFromServer().then((err) => { if (err) $('rs-msg').innerHTML = '<span class="bad-t">' + esc(err) + '</span>'; else render(); }); };
+    }
+    units.innerHTML = '';
+    Object.keys(Gate.UNITS).forEach((u) => {
+      const h = document.createElement('div'); h.className = 'unit-h'; h.innerHTML = `<span class="u">Unit ${u}</span><h2>${Gate.UNITS[u]}</h2>`; units.appendChild(h);
+      const cards = document.createElement('div'); cards.className = 'cards'; units.appendChild(cards);
+      E.filter((e) => e.unit === +u).forEach((e) => {
+        const ok = Gate.unlocked(e.id), dn = Gate.isDone(e.id), cur = nx && nx.id === e.id && !fac;
+        const tag = dn ? `<span class="c-state done">✓ ${Gate.marksOf(e.id)}/${Gate.MAXM}</span>` : ok ? '<span class="c-state open">open</span>' : '<span class="c-state lock">🔒 locked</span>';
+        const card = document.createElement(ok ? 'a' : 'div'); card.className = 'card' + (ok ? '' : ' locked') + (cur ? ' current' : '');
+        if (ok) card.href = 'experiments/' + e.file; else card.title = 'Complete the previous experiment to unlock';
+        card.innerHTML = `${tag}<div class="c-code">${e.code}</div><h3>${e.title}</h3><p>${e.blurb}</p><div class="c-tags">${e.tags}</div>`;
+        cards.appendChild(card);
+      });
+    });
+  }
+  render();
+})();
+</script>
+</body>
+</html>
