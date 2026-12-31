@@ -1,0 +1,147 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>E2 · Regression & Model Selection — ML Virtual Lab</title>
+<link rel="stylesheet" href="../assets/css/lab.css">
+</head>
+<body>
+<main id="lab"></main>
+<section class="notes">
+  <div class="note">
+    <h2>Theory</h2>
+    <p>In regression the output is numeric: r = f(x) + ε. We fit a model g(x|θ) by minimising the empirical (training) error. For a polynomial of order k,</p>
+    <span class="eq">g(x) = w₀ + w₁x + … + w<sub>k</sub>x<sup>k</sup>,   E(w|𝒳) = (1/N) Σ (rᵗ − g(xᵗ))²</span>
+    <p>For the straight line (k = 1) the least-squares solution is</p>
+    <span class="eq">w₁ = Σ(xᵗ − x̄)(rᵗ − r̄) / Σ(xᵗ − x̄)²,   w₀ = r̄ − w₁ x̄</span>
+    <p>and in general w = (DᵀD + λI)⁻¹Dᵀr, where D is the design matrix and λ ≥ 0 adds ridge regularisation (λ = 0 is ordinary least squares).</p>
+    <p><b>Model selection and generalisation.</b> The training error always falls as k grows, but beyond some order the model starts fitting the noise (<b>over-fitting</b>); too low an order cannot follow f (<b>under-fitting</b>). The error on a held-out <b>validation set</b> estimates the generalisation error and is used to choose k (or λ). Averaged over many training sets the expected error splits into bias² + variance + noise: bias falls and variance rises with model complexity.</p>
+  </div>
+  <div class="note">
+    <h2>Procedure</h2>
+    <ol>
+      <li>With the sine target, N = 20, σ = 0.25, vary the order k from 0 to 12. Watch the fit, the training and validation errors.</li>
+      <li>Find the order with the lowest validation error. Is it the one with the lowest training error?</li>
+      <li>Set k = 12 and increase λ from 10⁻⁸ to 10⁻¹. How does regularisation tame the over-fitted curve?</li>
+      <li>On the bias/variance plot, identify where variance overtakes bias².</li>
+      <li>Switch to <i>Custom points</i> and fit a straight line to your own data (task 1 and 2 of the checkpoint).</li>
+    </ol>
+  </div>
+</section>
+<footer class="foot">Machine Learning Virtual Lab · Dept. of ETE, SIT Tumakuru</footer>
+<script src="../assets/js/ml.js"></script>
+<script src="../assets/js/plot.js"></script>
+<script src="../assets/js/ui.js"></script>
+<script src="../assets/js/gate.js"></script>
+<script>
+Gate.guard('e02');
+const L = Lab.init({
+  code: 'E2', title: 'Regression, Model Selection & Generalisation', unit: 'Unit 1 / 2', lectures: '5–7, 14',
+  co: 'CO2', abl: 'Linear & polynomial regression',
+  intro: 'Fit polynomials of increasing order by least squares, compare training and validation error, see under- and over-fitting, decompose the error into bias and variance, and regularise with ridge regression.'
+});
+const PP = { pts: Gate.pick('e02', 'pts', [[[1, 2.1], [2, 3.9], [3, 6.2], [4, 7.8], [5, 9.9]], [[1, 3.0], [2, 4.4], [4, 7.1], [5, 9.2], [7, 12.8]], [[0, 1.2], [1, 2.9], [2, 5.1], [3, 6.8], [5, 11.3]], [[2, 5.0], [3, 5.9], [5, 8.8], [6, 9.7], [8, 13.1]], [[1, 0.8], [3, 4.1], [4, 5.2], [6, 8.9], [7, 10.1]], [[0, 4.0], [2, 6.7], [3, 8.1], [5, 10.6], [6, 12.2]]]),
+  n: Gate.pick('e02', 'n', [15, 20, 25, 30]), sig: Gate.pick('e02', 'sig', [0.15, 0.2, 0.25, 0.3]) };
+L.group('Data');
+const cS = L.radio('src', 'Source', [['mine', 'My dataset'], ['rand', 'Random'], ['custom', 'Custom points']], 'mine');
+const cF = L.select('f', 'True function f(x)', [['sin', 'sin(2πx)'], ['cubic', '4(x − 0.5)³ + 0.5(x − 0.5)'], ['step', 'step at x = 0.5']], 'sin');
+const cN = L.slider('N', 'Training + validation points N', { min: 6, max: 100, step: 1, value: 20 });
+const cSig = L.slider('sig', 'Noise σ', { min: 0, max: 0.6, step: 0.01, value: 0.25, fmt: (v) => v.toFixed(2) });
+const cV = L.slider('vf', 'Validation fraction', { min: 0.2, max: 0.5, step: 0.05, value: 0.3, fmt: (v) => (v * 100).toFixed(0) + ' %' });
+const cT = L.text('pts', 'Custom points (x r per line)', PP.pts.map((p) => p.join(' ')).join('\n'), 6);
+L.button('New random data', () => { cS.v = 'rand'; L.newData(); }, 'ghost');
+L.group('Model');
+const cK = L.slider('k', 'Polynomial order k', { min: 0, max: 12, step: 1, value: 3 });
+const cLam = L.slider('lam', 'Ridge λ (log₁₀)', { min: -10, max: 1, step: 0.1, value: -10, fmt: (v) => (v <= -10 ? '0 (OLS)' : '10^' + v.toFixed(1)) });
+
+const pF = L.plot('Data, true function and fitted polynomial', { xlabel: 'x', ylabel: 'r', legend: 'tr' });
+const pE = L.plot('Training vs validation error (RMSE) vs order k', { xlabel: 'order k', ylabel: 'RMSE', legend: 'tl' });
+const pB = L.plot('Bias² and variance vs order (100 training sets)', { xlabel: 'order k', ylabel: 'error', legend: 'tr', aspect: 0.34 }, true);
+const tab = L.panel('Fitted coefficients (in x)', true);
+
+const F = { sin: (x) => Math.sin(2 * Math.PI * x), cubic: (x) => 4 * Math.pow(x - 0.5, 3) + 0.5 * (x - 0.5), step: (x) => (x < 0.5 ? -0.5 : 0.5) };
+function gen(n, sig, f, rng) { const X = [], R = []; for (let i = 0; i < n; i++) { const x = rng.uniform(); X.push(x); R.push(f(x) + sig * rng.normal()); } return { X, R }; }
+// polynomial fit on t = (x - c)/s for conditioning; returns predictor and coefficients in x
+function polyfit(X, R, k, lam, c, s) {
+  c = c === undefined ? 0.5 : c; s = s || 0.5;
+  const D = X.map((x) => { const t = (x - c) / s, r = []; for (let j = 0; j <= k; j++) r.push(Math.pow(t, j)); return r; });
+  const A = [], b = [];
+  for (let i = 0; i <= k; i++) { A.push([]); b.push(0); for (let j = 0; j <= k; j++) { let v = 0; D.forEach((d) => (v += d[i] * d[j])); A[i].push(v + (i === j && i > 0 ? lam : 0) + (i === j ? 1e-12 : 0)); } D.forEach((d, n) => (b[i] += d[i] * R[n])); }
+  const a = ML.solve(A, b);
+  const pred = (x) => { const t = (x - c) / s; let v = 0, p = 1; for (let j = 0; j <= k; j++) { v += a[j] * p; p *= t; } return v; };
+  // convert to coefficients in x: sum a_j ((x-c)/s)^j
+  const w = new Array(k + 1).fill(0);
+  for (let j = 0; j <= k; j++) { let binom = 1; for (let m = 0; m <= j; m++) { w[m] += a[j] * binom * Math.pow(-c, j - m) / Math.pow(s, j); binom = binom * (j - m) / (m + 1); } }
+  return { pred, w };
+}
+const rmse = (g, X, R) => Math.sqrt(ML.mean(X.map((x, i) => Math.pow(g(x) - R[i], 2))));
+function getData() {
+  if (cS.v === 'custom') { const P = ML.parsePoints(cT.v, 2); return { X: P.map((p) => p[0]), R: P.map((p) => p[1]), custom: true }; }
+  const rng = cS.v === 'mine' ? ML.RNG(Gate.seed('e02')) : L.rng(2);
+  return gen(cN.v, cSig.v, F[cF.v], rng);
+}
+function splitTV(d, frac) { const nv = Math.max(1, Math.round(d.X.length * frac)); return { Xt: d.X.slice(nv), Rt: d.R.slice(nv), Xv: d.X.slice(0, nv), Rv: d.R.slice(0, nv) }; }
+function bestOrder(d, frac, lam) { const s = splitTV(d, frac); let best = 0, be = Infinity; for (let k = 0; k <= 12; k++) { if (k + 1 > s.Xt.length) break; const e = rmse(polyfit(s.Xt, s.Rt, k, lam).pred, s.Xv, s.Rv); if (e < be - 1e-12) { be = e; best = k; } } return best; }
+
+L.onUpdate(() => {
+  const cust = cS.v === 'custom'; ['f', 'N', 'sig', 'vf'].forEach((k) => L.show(k, !cust)); L.show('pts', cust);
+  const d = getData(), k = cK.v, lam = cLam.v <= -10 ? 0 : Math.pow(10, cLam.v);
+  if (d.X.length < 2) { L.metrics([{ label: 'Need at least 2 points', value: '—' }]); return; }
+  if (cust) {
+    const xs = d.X, mx = ML.mean(xs), sx = (Math.max(...xs) - Math.min(...xs)) / 2 || 1, kk = Math.min(k, d.X.length - 1), fit = polyfit(d.X, d.R, kk, lam, mx, sx);
+    const lo = Math.min(...xs), hi = Math.max(...xs), pad = (hi - lo) * 0.15 + 0.5, xx = ML.linspace(lo - pad, hi + pad, 300);
+    pF.draw({ series: [{ type: 'line', x: xx, y: xx.map(fit.pred), color: '#7048e8', width: 2.2, label: 'fit, order ' + kk }, { type: 'scatter', x: d.X, y: d.R, color: '#1f6feb', size: 5, label: 'your points' }] });
+    pE.draw({ series: [{ type: 'line', x: [0, 1], y: [0, 0], color: '#fff' }, { type: 'text', x: 0.5, y: 0, text: 'validation split not used for custom points', align: 'center' }] });
+    pB.draw({ series: [{ type: 'line', x: [0, 1], y: [0, 0], color: '#fff' }] });
+    const mse = ML.mean(d.X.map((x, i) => Math.pow(fit.pred(x) - d.R[i], 2)));
+    L.table(tab, ['coefficient', 'value'], fit.w.map((w, j) => ['w' + j + (j ? ' (x' + (j > 1 ? '^' + j : '') + ')' : ' (intercept)'), w.toFixed(5)]));
+    L.metrics([{ label: 'Points', value: d.X.length }, { label: 'Order used', value: kk }, { label: 'w₀ (intercept)', value: fit.w[0].toFixed(4) }, { label: 'w₁', value: (fit.w[1] || 0).toFixed(4) }, { label: 'Training MSE', value: mse.toFixed(5) }]);
+    return;
+  }
+  const s = splitTV(d, cV.v), fit = polyfit(s.Xt, s.Rt, k, lam), xx = ML.linspace(0, 1, 400), f = F[cF.v];
+  pF.draw({ series: [{ type: 'line', x: xx, y: xx.map(f), color: '#868e96', dash: [5, 4], width: 1.4, label: 'true f(x)' },
+    { type: 'line', x: xx, y: xx.map(fit.pred), color: '#7048e8', width: 2.2, label: 'g(x), order ' + k },
+    { type: 'scatter', x: s.Xt, y: s.Rt, color: '#1f6feb', size: 4, label: 'training' }, { type: 'scatter', x: s.Xv, y: s.Rv, color: '#e8590c', size: 4, marker: 'x', label: 'validation' }], xlim: [0, 1], ylim: [-2, 2] });
+  const ks = [], tr = [], va = [];
+  for (let q = 0; q <= 12; q++) { if (q + 1 > s.Xt.length) break; const g = polyfit(s.Xt, s.Rt, q, lam).pred; ks.push(q); tr.push(rmse(g, s.Xt, s.Rt)); va.push(rmse(g, s.Xv, s.Rv)); }
+  const best = bestOrder(d, cV.v, lam);
+  pE.draw({ series: [{ type: 'line', x: ks, y: tr, color: '#1f6feb', width: 2, markers: 3, label: 'training' }, { type: 'line', x: ks, y: va, color: '#e8590c', width: 2, markers: 3, label: 'validation' },
+    { type: 'vline', x: best, color: '#2f9e44', dash: [3, 3], width: 1 }, { type: 'vline', x: k, color: '#7048e8', dash: [2, 2], width: 1 }], ylim: [0, Math.min(2, Math.max(...va) * 1.1)] });
+  L.table(tab, ['coefficient', ...fit.w.map((_, j) => 'w' + j)], [['value', ...fit.w.map((w) => ML.fx(w, 3))]]);
+  L.metrics([
+    { label: 'Training RMSE', value: rmse(fit.pred, s.Xt, s.Rt).toFixed(4) },
+    { label: 'Validation RMSE', value: rmse(fit.pred, s.Xv, s.Rv).toFixed(4) },
+    { label: 'Best order (validation)', value: best, ok: best === k },
+    { label: 'Parameters', value: k + 1, sub: s.Xt.length + ' training points' },
+    { label: 'Noise RMSE floor', value: cSig.v.toFixed(2), sub: 'irreducible error σ' }
+  ]);
+});
+L.onHeavy(() => {
+  if (cS.v === 'custom') return;
+  const f = F[cF.v], lam = cLam.v <= -10 ? 0 : Math.pow(10, cLam.v), rng = L.rng(9), xs = ML.linspace(0.02, 0.98, 50), M = 100, nt = Math.round(cN.v * (1 - cV.v));
+  const sets = []; for (let m = 0; m < M; m++) sets.push(gen(nt, cSig.v, f, rng));
+  const ks = [], b2 = [], vr = [];
+  for (let k = 0; k <= Math.min(12, nt - 1); k++) {
+    const P = sets.map((d) => { const g = polyfit(d.X, d.R, k, lam).pred; return xs.map((x) => Math.max(-5, Math.min(5, g(x)))); });
+    let B = 0, V = 0; xs.forEach((x, i) => { const mu = ML.mean(P.map((p) => p[i])); B += Math.pow(mu - f(x), 2); V += ML.mean(P.map((p) => Math.pow(p[i] - mu, 2))); });
+    ks.push(k); b2.push(B / xs.length); vr.push(V / xs.length);
+  }
+  pB.draw({ series: [{ type: 'line', x: ks, y: b2, color: '#1f6feb', width: 2, markers: 3, label: 'bias²' }, { type: 'line', x: ks, y: vr, color: '#e8590c', width: 2, markers: 3, label: 'variance' },
+    { type: 'line', x: ks, y: ks.map((_, i) => b2[i] + vr[i] + cSig.v * cSig.v), color: '#7048e8', width: 2, label: 'bias² + variance + σ²' }], ylim: [0, 0.8] });
+});
+
+const pts = PP.pts, xs0 = pts.map((p) => p[0]), rs0 = pts.map((p) => p[1]), mx0 = ML.mean(xs0), mr0 = ML.mean(rs0);
+const w1 = ML.sum(pts.map((p) => (p[0] - mx0) * (p[1] - mr0))) / ML.sum(pts.map((p) => Math.pow(p[0] - mx0, 2))), w0 = mr0 - w1 * mx0;
+const pv = (v, u) => `<span class="pv">${v}${u ? ' ' + u : ''}</span>`;
+const dMine = gen(PP.n, PP.sig, F.sin, ML.RNG(Gate.seed('e02')));
+Gate.checkpoint({ id: 'e02', tasks: [
+  { html: `Fit a straight line r = w₀ + w₁x by least squares to your points ${pv(pts.map((p) => '(' + p.join(', ') + ')').join(' '))}. What is the slope w₁?`, answer: w1, tol: 0.01, unit: '' },
+  { html: `…and the intercept w₀?`, answer: w0, abs: 0.02, unit: '' },
+  { html: `<b>My dataset</b>, f = sin(2πx), N = ${pv(PP.n)}, σ = ${pv(PP.sig)}, validation 30 %, λ = 0: which polynomial order k (0–12) gives the lowest validation error?`, answer: bestOrder(dMine, 0.3, 0), abs: 0, unit: '' }
+], mcq: [
+  { q: 'As the polynomial order increases, the training error…', opts: ['always decreases (or stays the same), while validation error eventually rises', 'always increases', 'first rises then falls', 'is independent of order'], a: 0 },
+  { q: 'Increasing the ridge parameter λ…', opts: ['raises variance and lowers bias', 'shrinks the weights: lowers variance at the cost of more bias', 'adds more polynomial terms', 'has no effect on the fit'], a: 1 }
+] });
+</script>
+</body>
+</html>

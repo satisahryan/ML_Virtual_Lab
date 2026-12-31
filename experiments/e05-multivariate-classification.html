@@ -1,0 +1,120 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>E5 · Multivariate Normal & Parametric Classification — ML Virtual Lab</title>
+<link rel="stylesheet" href="../assets/css/lab.css">
+</head>
+<body>
+<main id="lab"></main>
+<section class="notes">
+  <div class="note">
+    <h2>Theory</h2>
+    <p>A d-variate normal x ~ 𝒩<sub>d</sub>(μ, Σ) has density p(x) = (2π)<sup>−d/2</sup>|Σ|<sup>−1/2</sup> exp(−½ (x − μ)ᵀΣ⁻¹(x − μ)). The quadratic form is the squared <b>Mahalanobis distance</b>:</p>
+    <span class="eq">D<sub>M</sub>(x) = √[ (x − μ)ᵀ Σ⁻¹ (x − μ) ]</span>
+    <p>Its contours are ellipses whose axes are the eigenvectors of Σ. With class densities 𝒩(μᵢ, Σᵢ) the discriminant is</p>
+    <span class="eq">gᵢ(x) = −½ log|Σᵢ| − ½ (x − mᵢ)ᵀ Sᵢ⁻¹ (x − mᵢ) + log P̂(Cᵢ)</span>
+    <p>using the ML estimates mᵢ, Sᵢ. Simplifications trade flexibility for fewer parameters (K classes, d inputs):</p>
+    <ul>
+      <li><b>Separate full Sᵢ</b> → quadratic boundaries; K·d + K·d(d+1)/2 + (K − 1) parameters.</li>
+      <li><b>Shared full S</b> → linear boundaries (LDA); K·d + d(d+1)/2 + (K − 1).</li>
+      <li><b>Shared diagonal S</b> (naive Bayes) → K·d + d + (K − 1).</li>
+      <li><b>Shared s²I</b> (equal priors) → nearest-mean (Euclidean) classifier.</li>
+    </ul>
+    <p>Missing values can be imputed with the mean, or by regressing the missing attribute on the others.</p>
+  </div>
+  <div class="note">
+    <h2>Procedure</h2>
+    <ol>
+      <li>Scenario "shared covariance": compare the linear (shared S) and quadratic models. Which generalises better with N = 20 per class?</li>
+      <li>Scenario "different covariances": now the quadratic model wins with enough data. Reduce N to 8 per class — what happens?</li>
+      <li>Nearest-mean ignores correlation; see where it fails on correlated classes.</li>
+      <li>Move the test point and read its Mahalanobis distance to each class — the nearest in Euclidean terms is not always the most likely class.</li>
+    </ol>
+  </div>
+</section>
+<footer class="foot">Machine Learning Virtual Lab · Dept. of ETE, SIT Tumakuru</footer>
+<script src="../assets/js/ml.js"></script>
+<script src="../assets/js/plot.js"></script>
+<script src="../assets/js/ui.js"></script>
+<script src="../assets/js/gate.js"></script>
+<script>
+Gate.guard('e05');
+const L = Lab.init({
+  code: 'E5', title: 'Multivariate Normal & Parametric Classification', unit: 'Unit 2', lectures: '15–18',
+  co: 'CO2', abl: 'Multivariate methods',
+  intro: 'Estimate class means and covariances from 2-D data and classify with the full quadratic, shared-covariance (linear), naive-Bayes and nearest-mean discriminants. Compare their boundaries, accuracy and number of parameters.'
+});
+const SC = {
+  shared: { n: 'Shared covariance', cls: [[[-1.5, -0.5], [1.4, 0.8, 0.7]], [[1.5, 0.6], [1.4, 0.8, 0.7]]] },
+  diff: { n: 'Different covariances', cls: [[[-1, 0], [0.6, 0.6, 0]], [[1.2, 0.4], [2.0, 0.7, 0.6]]] },
+  three: { n: 'Three classes', cls: [[[-2, -1], [1, 0.6, 0.5]], [[2, -1], [0.7, 1.2, -0.4]], [[0, 2], [1.4, 0.6, 0]]] },
+  iso: { n: 'Isotropic, equal', cls: [[[-1.2, 0], [1, 1, 0]], [[1.2, 0], [1, 1, 0]]] }
+};
+L.group('Data');
+const cSc = L.select('sc', 'Scenario', Object.keys(SC).map((k) => [k, SC[k].n]), 'diff');
+const cN = L.slider('N', 'Training samples per class', { min: 4, max: 200, step: 1, value: 40 });
+L.button('New random data', () => L.newData(), 'ghost');
+L.group('Model');
+const cMod = L.select('mod', 'Discriminant', [['qda', 'Separate full Sᵢ (quadratic)'], ['lda', 'Shared full S (linear)'], ['nb', 'Shared diagonal S (naive Bayes)'], ['nm', 'Nearest mean (s²I)']], 'qda');
+const cE = L.check('ell', 'Show 1σ and 2σ ellipses of the estimates', true);
+L.group('Test point');
+const cX = L.slider('tx', 'x₁', { min: -4, max: 4, step: 0.05, value: 0.4, fmt: (v) => v.toFixed(2) });
+const cY = L.slider('ty', 'x₂', { min: -4, max: 4, step: 0.05, value: 1.6, fmt: (v) => v.toFixed(2) });
+
+const pR = L.plot('Decision regions and estimated class densities', { xlabel: 'x₁', ylabel: 'x₂', equal: true, legend: 'tr' });
+const pA = L.plot('Test accuracy of the four models (5000 test points)', { xlabel: '', ylabel: 'accuracy (%)', legend: false });
+const tab = L.panel('Estimates, Mahalanobis distances and parameter counts', true);
+
+function draw(cls, n, rng) {
+  const X = [], y = [];
+  cls.forEach(([m, s], k) => { const S = ML.covFrom(s[0], s[1], s[2]), e = ML.eigSym(S), a = Math.sqrt(e.values[0]), b = Math.sqrt(Math.max(e.values[1], 1e-9)), v = e.vectors[0];
+    for (let i = 0; i < n; i++) { const u = a * rng.normal(), w = b * rng.normal(); X.push([m[0] + u * v[0] - w * v[1], m[1] + u * v[1] + w * v[0]]); y.push(k); } });
+  return { X, y };
+}
+function fit(X, y, K, mod) {
+  const P = []; for (let k = 0; k < K; k++) { const Xk = X.filter((_, i) => y[i] === k), c = ML.covMatrix(Xk, 0); P.push({ m: c.mean, S: c.cov, n: Xk.length }); }
+  const N = X.length, Sp = [[0, 0], [0, 0]]; P.forEach((p) => { for (let i = 0; i < 2; i++) for (let j = 0; j < 2; j++) Sp[i][j] += p.S[i][j] * p.n / N; });
+  const s2 = (Sp[0][0] + Sp[1][1]) / 2;
+  P.forEach((p) => { p.prior = p.n / N; p.U = mod === 'qda' ? p.S : mod === 'lda' ? Sp : mod === 'nb' ? [[Sp[0][0], 0], [0, Sp[1][1]]] : [[s2, 0], [0, s2]]; p.U = [[p.U[0][0] + 1e-6, p.U[0][1]], [p.U[1][0], p.U[1][1] + 1e-6]]; p.Ui = ML.inv2(p.U); p.ld = Math.log(ML.det2(p.U)); });
+  const g = (x) => P.map((p) => { const d = [x[0] - p.m[0], x[1] - p.m[1]], q = d[0] * (p.Ui[0][0] * d[0] + p.Ui[0][1] * d[1]) + d[1] * (p.Ui[1][0] * d[0] + p.Ui[1][1] * d[1]); return -0.5 * p.ld - 0.5 * q + (mod === 'nm' ? 0 : Math.log(p.prior)); });
+  const prob = (x) => { const v = g(x), mx = Math.max(...v), e = v.map((t) => Math.exp(t - mx)), s = ML.sum(e); return e.map((t) => t / s); };
+  const cls = (x) => { const v = g(x); return v.indexOf(Math.max(...v)); };
+  return { P, prob, cls };
+}
+L.onUpdate(() => {
+  const sc = SC[cSc.v], K = sc.cls.length, d = draw(sc.cls, cN.v, L.rng(1)), te = draw(sc.cls, Math.round(5000 / K), ML.RNG(777)), mod = cMod.v, f = fit(d.X, d.y, K, mod), xl = [-5, 5], yl = [-4, 4.5];
+  const ser = [ML.regions((a, b) => f.prob([a, b]), xl, yl, 140, 110, K)].concat(ML.scatterByClass(d.X, d.y));
+  if (cE.v) f.P.forEach((p, k) => [1, 2].forEach((r) => { const e = ML.ellipse(p.m, p.U, r); ser.push({ type: 'line', x: e.x, y: e.y, color: ML.CLS[k], width: r === 1 ? 1.6 : 1, dash: r === 2 ? [4, 3] : null }); }));
+  ser.push({ type: 'scatter', x: f.P.map((p) => p.m[0]), y: f.P.map((p) => p.m[1]), color: '#212529', size: 6, marker: 'x', label: 'estimated means' }, { type: 'scatter', x: [cX.v], y: [cY.v], color: '#212529', size: 6, marker: 'ring', label: 'test point' });
+  pR.draw({ series: ser, xlim: xl, ylim: yl });
+  const accs = ['qda', 'lda', 'nb', 'nm'].map((m) => { const ff = fit(d.X, d.y, K, m); return 100 * ML.accuracy(te.X.map(ff.cls), te.y); });
+  pA.draw({ series: [{ type: 'bar', labels: ['quadratic', 'shared S', 'naive Bayes', 'nearest mean'], y: accs, colors: ['#7048e8', '#1f6feb', '#0c8599', '#e67700'], valueLabels: accs.map((a) => a.toFixed(1) + '%') }], ylim: [Math.max(0, Math.min(...accs) - 15), 100] });
+  const t = [cX.v, cY.v], pr = f.prob(t), dd = 2;
+  const npar = { qda: K * dd + K * dd * (dd + 1) / 2 + K - 1, lda: K * dd + dd * (dd + 1) / 2 + K - 1, nb: K * dd + dd + K - 1, nm: K * dd + 1 + K - 1 };
+  L.table(tab, ['Class', 'mean mᵢ', 'covariance used', 'D<sub>M</sub>(test point)', 'Euclidean distance', 'P(Cᵢ|x)'], f.P.map((p, k) => [
+    `<span style="color:${ML.CLS[k]}">C${k + 1}</span>`, `(${p.m[0].toFixed(2)}, ${p.m[1].toFixed(2)})`, `[[${p.U[0][0].toFixed(2)}, ${p.U[0][1].toFixed(2)}], [${p.U[1][0].toFixed(2)}, ${p.U[1][1].toFixed(2)}]]`,
+    ML.mahal2(t, p.m, p.U).toFixed(3), Math.hypot(t[0] - p.m[0], t[1] - p.m[1]).toFixed(3), pr[k].toFixed(3)]));
+  L.metrics([
+    { label: 'Training accuracy', value: (100 * ML.accuracy(d.X.map(f.cls), d.y)).toFixed(1), unit: '%' },
+    { label: 'Test accuracy', value: accs[['qda', 'lda', 'nb', 'nm'].indexOf(mod)].toFixed(1), unit: '%' },
+    { label: 'Parameters (K = ' + K + ', d = 2)', value: npar[mod] },
+    { label: 'Test point → class', value: 'C' + (f.cls(t) + 1), sub: 'P = ' + Math.max(...pr).toFixed(3) }
+  ]);
+});
+
+const P = { m: Gate.pick('e05', 'm', [[1, 2], [0, 1], [2, -1], [-1, 0]]), S: Gate.pick('e05', 'S', [[4, 1, 2], [2, 0.5, 1], [3, -1, 2], [1, 0.3, 2], [5, 2, 3]]), x: Gate.pick('e05', 'x', [[3, 3], [2, 4], [4, 0], [1, -2], [-1, 3]]),
+  K: Gate.pick('e05', 'K', [2, 3, 4, 5]), d: Gate.pick('e05', 'd', [3, 4, 5, 10]) };
+const pv = (v, u) => `<span class="pv">${v}${u ? ' ' + u : ''}</span>`;
+const Sm = [[P.S[0], P.S[1]], [P.S[1], P.S[2]]];
+Gate.checkpoint({ id: 'e05', tasks: [
+  { html: `μ = ${pv('(' + P.m.join(', ') + ')')}, Σ = ${pv('[[' + P.S[0] + ', ' + P.S[1] + '], [' + P.S[1] + ', ' + P.S[2] + ']]')}. What is the Mahalanobis distance of x = ${pv('(' + P.x.join(', ') + ')')} from μ?`, answer: ML.mahal2(P.x, P.m, Sm), tol: 0.01, unit: '' },
+  { html: `K = ${pv(P.K)} classes, d = ${pv(P.d)} inputs, <b>separate full covariance</b> per class: how many parameters (means + covariances + priors) must be estimated?`, answer: P.K * P.d + P.K * P.d * (P.d + 1) / 2 + P.K - 1, abs: 0, unit: '' },
+  { html: `Same K and d with a <b>shared</b> full covariance matrix: how many parameters?`, answer: P.K * P.d + P.d * (P.d + 1) / 2 + P.K - 1, abs: 0, unit: '' }
+], mcq: [
+  { q: 'When all classes share one covariance matrix, the Bayes decision boundaries are…', opts: ['quadratic', 'linear (hyperplanes)', 'circles around the means', 'undefined'], a: 1 },
+  { q: 'With very few training samples per class, the full quadratic model often does worse than the shared-covariance model because…', opts: ['it is biased', 'its many covariance parameters are estimated with high variance', 'it ignores the priors', 'it cannot fit linear boundaries'], a: 1 }
+] });
+</script>
+</body>
+</html>

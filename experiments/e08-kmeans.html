@@ -1,0 +1,117 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>E8 · k-Means Clustering — ML Virtual Lab</title>
+<link rel="stylesheet" href="../assets/css/lab.css">
+</head>
+<body>
+<main id="lab"></main>
+<section class="notes">
+  <div class="note">
+    <h2>Theory</h2>
+    <p>k-means finds k reference vectors (centroids) m₁…m<sub>k</sub> that minimise the <b>total reconstruction error</b></p>
+    <span class="eq">E = Σₜ Σᵢ bᵢᵗ ‖xᵗ − mᵢ‖²,   bᵢᵗ = 1 if mᵢ is the closest centroid to xᵗ, else 0</span>
+    <p>Lloyd's algorithm alternates two steps until no assignment changes:</p>
+    <ol>
+      <li><b>Assignment:</b> label each xᵗ with its nearest centroid.</li>
+      <li><b>Update:</b> move each centroid to the mean of its points, mᵢ = Σₜ bᵢᵗxᵗ / Σₜ bᵢᵗ.</li>
+    </ol>
+    <p>E never increases, so the algorithm converges, but only to a <i>local</i> minimum that depends on the initial centroids. k-means++ spreads the initial centroids (probability ∝ squared distance) and usually helps. The number of clusters can be chosen at the <b>elbow</b> of E(k), since E always falls as k grows. k-means is the hard-assignment limit of EM for Gaussian mixtures (E9) and is also used for vector quantisation / image compression.</p>
+  </div>
+  <div class="note">
+    <h2>Procedure</h2>
+    <ol>
+      <li>Blobs with 4 true clusters, k = 4, random initialisation: step through the iterations with the slider. Watch the centroid paths and E.</li>
+      <li>Try several random initialisations (New random init). Do you always get the same E? Compare with k-means++.</li>
+      <li>Read the elbow plot. Does the elbow match the true number of clusters? Increase the cluster spread.</li>
+      <li>Custom points: run the checkpoint example with the first k points as initial centroids.</li>
+    </ol>
+  </div>
+</section>
+<footer class="foot">Machine Learning Virtual Lab · Dept. of ETE, SIT Tumakuru</footer>
+<script src="../assets/js/ml.js"></script>
+<script src="../assets/js/plot.js"></script>
+<script src="../assets/js/ui.js"></script>
+<script src="../assets/js/gate.js"></script>
+<script>
+Gate.guard('e08');
+const L = Lab.init({
+  code: 'E8', title: 'k-Means Clustering — Lloyd Iterations, Initialisation & the Elbow', unit: 'Unit 3', lectures: '22–23',
+  co: 'CO4', abl: 'Clustering',
+  intro: 'Run k-means one step at a time on 2-D data. See how assignments and centroids alternate, how the reconstruction error falls, how initialisation changes the result, and how to pick k from the elbow.'
+});
+function personalPts() { const r = ML.RNG(Gate.seed('e08', 'pts')), A = [1 + r.int(3), 1 + r.int(3)], B = [6 + r.int(3), 5 + r.int(4)], P = []; for (let i = 0; i < 4; i++) { P.push([A[0] + r.int(3) - 1, A[1] + r.int(3) - 1]); P.push([B[0] + r.int(3) - 1, B[1] + r.int(3) - 1]); } return P.map((p, i) => (i < 2 ? p : p)); }
+const PPTS = personalPts();
+L.group('Data');
+const cD = L.select('ds', 'Dataset', [['blobs', 'Gaussian blobs'], ['moons', 'Two moons'], ['custom', 'Custom points']], 'blobs');
+const cKt = L.slider('kt', 'True number of blobs', { min: 2, max: 6, step: 1, value: 4 });
+const cSp = L.slider('sp', 'Cluster spread', { min: 0.2, max: 2.5, step: 0.05, value: 0.7, fmt: (v) => v.toFixed(2) });
+const cN = L.slider('N', 'Points', { min: 20, max: 600, step: 10, value: 300 });
+const cT = L.text('pts', 'Custom points (x y per line)', PPTS.map((p) => p.join(' ')).join('\n'), 8);
+L.group('k-means');
+const cK = L.slider('k', 'Number of clusters k', { min: 1, max: 10, step: 1, value: 4 });
+const cI = L.radio('init', 'Initialisation', [['first', 'First k points'], ['rand', 'Random points'], ['pp', 'k-means++']], 'rand');
+const cIt = L.slider('it', 'Show iteration', { min: 0, max: 30, step: 1, value: 30 });
+L.button('New random init', () => { L.seed = (Math.random() * 1e9) | 0; L.update(); }, 'ghost');
+
+const pC = L.plot('Clusters, centroids and centroid paths', { xlabel: 'x₁', ylabel: 'x₂', equal: true, legend: 'tr' });
+const pE = L.plot('Reconstruction error E vs iteration', { xlabel: 'iteration', ylabel: 'E', legend: false });
+const pK = L.plot('Elbow: final E vs k (best of 5 inits)', { xlabel: 'k', ylabel: 'E', legend: false });
+const tab = L.panel('Centroids at the shown iteration');
+
+const d2 = (a, b) => (a[0] - b[0]) * (a[0] - b[0]) + (a[1] - b[1]) * (a[1] - b[1]);
+function initC(X, k, mode, rng) {
+  if (mode === 'first') return X.slice(0, k).map((p) => p.slice());
+  if (mode === 'rand') { const idx = rng.shuffle(X.map((_, i) => i)); return idx.slice(0, k).map((i) => X[i].slice()); }
+  const C = [X[rng.int(X.length)].slice()];
+  while (C.length < k) { const D = X.map((x) => Math.min(...C.map((c) => d2(x, c)))), s = ML.sum(D); let r = rng.uniform() * s, i = 0; while (i < X.length - 1 && r > D[i]) { r -= D[i]; i++; } C.push(X[i].slice()); }
+  return C;
+}
+function kmeans(X, C0, maxIt) {
+  let C = C0.map((c) => c.slice()); const hist = [C.map((c) => c.slice())], E = [], A = [];
+  for (let it = 0; it <= maxIt; it++) {
+    const a = X.map((x) => { let b = 0, bd = Infinity; C.forEach((c, i) => { const d = d2(x, c); if (d < bd) { bd = d; b = i; } }); return b; });
+    A.push(a); E.push(ML.sum(X.map((x, t) => d2(x, C[a[t]]))));
+    const Cn = C.map((c, i) => { const P = X.filter((_, t) => a[t] === i); return P.length ? [ML.mean(P.map((p) => p[0])), ML.mean(P.map((p) => p[1]))] : c.slice(); });
+    const moved = Cn.some((c, i) => d2(c, C[i]) > 1e-18); C = Cn; hist.push(C.map((c) => c.slice()));
+    if (!moved) break;
+  }
+  return { hist, E, A, C };
+}
+function data() {
+  if (cD.v === 'custom') return ML.parsePoints(cT.v, 2);
+  const r = ML.RNG(Gate.seed('e08') + cKt.v * 31 + cD.v.length);
+  return ML.dataset(cD.v, cN.v, cD.v === 'blobs' ? cSp.v : 0.08, r, { k: cKt.v }).X;
+}
+L.onUpdate(() => {
+  const cust = cD.v === 'custom'; L.show('pts', cust); ['kt', 'sp', 'N'].forEach((k) => L.show(k, !cust)); L.show('kt', cD.v === 'blobs'); L.show('sp', cD.v === 'blobs');
+  const X = data(); if (X.length < 2) return; const k = Math.min(cK.v, X.length);
+  const run = kmeans(X, initC(X, k, cI.v, L.rng(1)), 100), it = Math.min(cIt.v, run.E.length - 1), a = run.A[it], C = run.hist[it];
+  const ser = ML.scatterByClass(X, a, { size: cust ? 5 : 2.6, labels: C.map((_, i) => 'cluster ' + (i + 1)) });
+  C.forEach((_, i) => ser.push({ type: 'line', x: run.hist.slice(0, it + 1).map((h) => h[i][0]), y: run.hist.slice(0, it + 1).map((h) => h[i][1]), color: '#212529', width: 1, dash: [3, 2] }));
+  ser.push({ type: 'scatter', x: C.map((c) => c[0]), y: C.map((c) => c[1]), color: '#212529', size: 7, marker: 'x', label: 'centroids (iteration ' + it + ')' });
+  pC.draw({ series: ser });
+  pE.draw({ series: [{ type: 'line', x: run.E.map((_, i) => i), y: run.E, color: '#7048e8', width: 2, markers: 3 }, { type: 'vline', x: it, color: '#e8590c', dash: [3, 3], width: 1 }], xlim: [0, Math.max(1, run.E.length - 1)] });
+  L.table(tab, ['Cluster', 'centroid', 'points'], C.map((c, i) => [`<span style="color:${ML.CLS[i % 8]}">${i + 1}</span>`, '(' + c.map((v) => v.toFixed(4)).join(', ') + ')', a.filter((q) => q === i).length]));
+  L.metrics([{ label: 'Iterations to converge', value: run.E.length - 1 }, { label: 'E at shown iteration', value: run.E[it].toFixed(4) }, { label: 'Final E', value: run.E[run.E.length - 1].toFixed(4) }, { label: 'k', value: k }]);
+});
+L.onHeavy(() => {
+  const X = data(); if (X.length < 2) return; const ks = [], Es = [], rng = L.rng(5);
+  for (let k = 1; k <= Math.min(10, X.length); k++) { let best = Infinity; for (let r = 0; r < 5; r++) { const run = kmeans(X, initC(X, k, 'pp', rng), 100); best = Math.min(best, run.E[run.E.length - 1]); } ks.push(k); Es.push(best); }
+  pK.draw({ series: [{ type: 'line', x: ks, y: Es, color: '#1f6feb', width: 2, markers: 4 }, { type: 'vline', x: cK.v, color: '#e8590c', dash: [3, 3], width: 1 }], xlim: [0.5, 10.5] });
+});
+
+const runP = kmeans(PPTS, PPTS.slice(0, 2), 100), Cf = runP.C, a0 = runP.A[runP.A.length - 1][0];
+const pv = (v, u) => `<span class="pv">${v}${u ? ' ' + u : ''}</span>`;
+Gate.checkpoint({ id: 'e08', tasks: [
+  { html: `Run k-means with k = 2 on your 8 points ${pv(PPTS.map((p) => '(' + p.join(', ') + ')').join(' '))}, starting from the first two points as centroids. After convergence, what is the x₁-coordinate of the centroid of the cluster that contains the first point?`, answer: Cf[a0][0], abs: 0.01, unit: '' },
+  { html: `…and its x₂-coordinate?`, answer: Cf[a0][1], abs: 0.01, unit: '' },
+  { html: `What is the final total reconstruction error E (sum of squared distances to the assigned centroids)?`, answer: runP.E[runP.E.length - 1], tol: 0.01, unit: '' }
+], mcq: [
+  { q: 'Each k-means iteration…', opts: ['can increase or decrease E', 'never increases E, but may stop in a local minimum', 'always finds the global minimum', 'changes k'], a: 1 },
+  { q: 'Plotting final E against k is used to choose k because…', opts: ['E has a clear minimum at the true k', 'E always decreases with k, so we look for the "elbow" where the decrease slows', 'E is constant beyond the true k', 'it gives the initial centroids'], a: 1 }
+] });
+</script>
+</body>
+</html>

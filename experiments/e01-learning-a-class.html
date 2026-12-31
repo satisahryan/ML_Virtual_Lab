@@ -1,0 +1,147 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>E1 · Learning a Class from Examples — ML Virtual Lab</title>
+<link rel="stylesheet" href="../assets/css/lab.css">
+</head>
+<body>
+<main id="lab"></main>
+<section class="notes">
+  <div class="note">
+    <h2>Theory</h2>
+    <p>Alpaydin's "family car" example: each car is a point x = (price, engine power), normalised to [0, 1]. The unknown class C is an axis-aligned rectangle; the hypothesis class ℋ is the set of all such rectangles. The training set is 𝒳 = {(xᵗ, rᵗ)}, with rᵗ = 1 for positive examples.</p>
+    <ul>
+      <li><b>S</b>, the most <i>specific</i> hypothesis, is the tightest rectangle containing all positives.</li>
+      <li><b>G</b>, a most <i>general</i> hypothesis, is the largest rectangle that contains S and no negatives.</li>
+      <li>Every h between S and G is consistent with the data: this is the <b>version space</b>. A good choice is in the middle (largest margin).</li>
+    </ul>
+    <p>Since S ⊆ C, the generalisation error of S is exactly the probability mass of C ∖ S. Under the uniform input distribution here this equals area(C) − area(S).</p>
+    <p><b>VC dimension.</b> Axis-aligned rectangles can shatter 4 points (arranged as a diamond) but no set of 5, so VC(ℋ) = 4.</p>
+    <p><b>PAC learning.</b> For the tightest rectangle, the probability that the error exceeds ε is at most δ if</p>
+    <span class="eq">N ≥ (4/ε) · ln(4/δ)</span>
+    <p><b>Noise</b> (label flips, imprecise attributes, hidden attributes) makes the positives spill outside C, so S grows and can include negatives. Simple hypotheses are then preferred (Occam's razor).</p>
+  </div>
+  <div class="note">
+    <h2>Procedure</h2>
+    <ol>
+      <li>Keep <i>My dataset</i>, noise = 0. Note S (blue) lies inside the true class C (dashed), and G (orange) outside it.</li>
+      <li>Increase N from 10 to 200. How fast does the error of S fall? Compare with the PAC curve on the right.</li>
+      <li>Add 10 % label noise. What happens to S, to its training error and to G?</li>
+      <li>Look at the 16 labellings of 4 points: each one can be produced by some rectangle. Why can 5 points not be shattered?</li>
+    </ol>
+  </div>
+</section>
+<footer class="foot">Machine Learning Virtual Lab · Dept. of ETE, SIT Tumakuru</footer>
+<script src="../assets/js/ml.js"></script>
+<script src="../assets/js/plot.js"></script>
+<script src="../assets/js/ui.js"></script>
+<script src="../assets/js/gate.js"></script>
+<script>
+Gate.guard('e01');
+const L = Lab.init({
+  code: 'E1', title: 'Learning a Class from Examples — S, G, Noise, VC Dimension & PAC', unit: 'Unit 1', lectures: '2–4',
+  co: 'CO1', abl: 'Supervised learning',
+  intro: 'Learn the "family car" class from labelled examples. Find the most specific and most general rectangle hypotheses, watch the generalisation error fall as data grows, and test the PAC bound.'
+});
+const C = { x0: 0.30, x1: 0.70, y0: 0.35, y1: 0.75 };
+L.group('Training data');
+const cD = L.radio('data', 'Dataset', [['mine', 'My dataset'], ['rand', 'Random']], 'mine');
+const cN = L.slider('N', 'Number of examples N', { min: 5, max: 300, step: 1, value: 40 });
+const cNo = L.slider('noise', 'Label noise (flip probability)', { min: 0, max: 0.3, step: 0.01, value: 0, fmt: (v) => (v * 100).toFixed(0) + ' %' });
+L.button('New random data', () => { cD.v = 'rand'; L.newData(); }, 'ghost');
+L.group('PAC');
+const cDel = L.slider('delta', 'Confidence parameter δ', { min: 0.01, max: 0.5, step: 0.01, value: 0.05, fmt: (v) => v.toFixed(2) });
+
+const pS = L.plot('Training data, true class C, hypotheses S and G', { xlabel: 'x₁ price (normalised)', ylabel: 'x₂ engine power', equal: true, legend: 'tr' });
+const pE = L.plot('Generalisation error of S vs N (mean of 40 runs) and PAC bound', { xlabel: 'N', ylabel: 'error', legend: 'tr' });
+const vc = L.panel('VC dimension: the 16 labellings of 4 points are all realisable', true);
+const vcc = (function () { const cv = document.createElement('canvas'); vc.appendChild(cv); return cv; })();
+
+function sample(n, noise, rng) {
+  const X = [], r = [];
+  for (let i = 0; i < n; i++) {
+    const p = [rng.uniform(), rng.uniform()], inC = p[0] >= C.x0 && p[0] <= C.x1 && p[1] >= C.y0 && p[1] <= C.y1;
+    X.push(p); r.push((rng.uniform() < noise) !== inC ? 1 : 0);
+  }
+  return { X, r };
+}
+function hypS(X, r) {
+  const P = X.filter((_, i) => r[i]); if (!P.length) return null;
+  return { x0: Math.min(...P.map((p) => p[0])), x1: Math.max(...P.map((p) => p[0])), y0: Math.min(...P.map((p) => p[1])), y1: Math.max(...P.map((p) => p[1])) };
+}
+function hypG(X, r, S) {
+  if (!S) return null; const N = X.filter((_, i) => !r[i]), G = Object.assign({}, S);
+  const inY = (p) => p[1] > G.y0 && p[1] < G.y1, inX = (p) => p[0] > G.x0 && p[0] < G.x1;
+  G.x0 = Math.max(0, ...N.filter((p) => p[0] < S.x0 && inY(p)).map((p) => p[0]));
+  G.x1 = Math.min(1, ...N.filter((p) => p[0] > S.x1 && inY(p)).map((p) => p[0]));
+  G.y0 = Math.max(0, ...N.filter((p) => p[1] < S.y0 && inX(p)).map((p) => p[1]));
+  G.y1 = Math.min(1, ...N.filter((p) => p[1] > S.y1 && inX(p)).map((p) => p[1]));
+  return G;
+}
+const area = (R) => (R ? (R.x1 - R.x0) * (R.y1 - R.y0) : 0);
+const rect = (R, color, dash, w, label) => ({ type: 'line', x: [R.x0, R.x1, R.x1, R.x0, R.x0], y: [R.y0, R.y0, R.y1, R.y1, R.y0], color, dash, width: w || 2, label });
+const inside = (R, p) => R && p[0] >= R.x0 && p[0] <= R.x1 && p[1] >= R.y0 && p[1] <= R.y1;
+function errS(S) { if (!S) return area(C); const ix = Math.max(0, Math.min(S.x1, C.x1) - Math.max(S.x0, C.x0)), iy = Math.max(0, Math.min(S.y1, C.y1) - Math.max(S.y0, C.y0)); return area(C) + area(S) - 2 * ix * iy; }
+
+L.onUpdate(() => {
+  const rng = cD.v === 'mine' ? ML.RNG(Gate.seed('e01')) : L.rng(1), d = sample(cN.v, cNo.v, rng), S = hypS(d.X, d.r), G = hypG(d.X, d.r, S);
+  const ser = [rect(C, '#495057', [6, 4], 1.5, 'true class C')];
+  if (G) ser.push({ type: 'rect', x0: G.x0, x1: G.x1, y0: G.y0, y1: G.y1, color: '#e8590c', alpha: 0.07 }, rect(G, '#e8590c', null, 2, 'G (most general)'));
+  if (S) ser.push({ type: 'rect', x0: S.x0, x1: S.x1, y0: S.y0, y1: S.y1, color: '#1f6feb', alpha: 0.12 }, rect(S, '#1f6feb', null, 2.2, 'S (most specific)'));
+  ser.push({ type: 'scatter', x: d.X.filter((_, i) => d.r[i]).map((p) => p[0]), y: d.X.filter((_, i) => d.r[i]).map((p) => p[1]), color: '#2f9e44', size: 4, label: 'positive (r = 1)' },
+    { type: 'scatter', x: d.X.filter((_, i) => !d.r[i]).map((p) => p[0]), y: d.X.filter((_, i) => !d.r[i]).map((p) => p[1]), color: '#c92a2a', size: 4, marker: 'x', label: 'negative (r = 0)' });
+  pS.draw({ series: ser, xlim: [0, 1], ylim: [0, 1] });
+  const trErr = d.X.filter((p, i) => (inside(S, p) ? 1 : 0) !== d.r[i]).length / d.X.length;
+  const negInG = G ? d.X.filter((p, i) => !d.r[i] && p[0] > G.x0 && p[0] < G.x1 && p[1] > G.y0 && p[1] < G.y1).length : 0;
+  L.metrics([
+    { label: 'Area of S', value: area(S).toFixed(4), sub: 'area of C = ' + area(C).toFixed(4) },
+    { label: 'Generalisation error of S', value: (100 * errS(S)).toFixed(2), unit: '%', sub: 'exact: area of C △ S' },
+    { label: 'Training error of S', value: (100 * trErr).toFixed(1), unit: '%', ok: trErr === 0 },
+    { label: 'Area of G', value: area(G).toFixed(4), sub: negInG ? negInG + ' negatives inside G' : 'G stops at the nearest negatives' },
+    { label: 'PAC N for ε = 0.05', value: Math.ceil(4 / 0.05 * Math.log(4 / cDel.v)), sub: 'δ = ' + cDel.v.toFixed(2) }
+  ]);
+});
+L.onHeavy(() => {
+  const Ns = [5, 10, 20, 40, 70, 100, 150, 200, 300], r2 = L.rng(5), m = Ns.map((n) => { let s = 0; for (let k = 0; k < 40; k++) { const d = sample(n, cNo.v, r2); s += errS(hypS(d.X, d.r)); } return s / 40; });
+  const nn = ML.linspace(5, 300, 200);
+  pE.draw({ series: [{ type: 'line', x: Ns, y: m, color: '#1f6feb', width: 2, markers: 3, label: 'mean error of S (simulation)' },
+    { type: 'line', x: nn, y: nn.map((n) => Math.min(1, 4 * Math.log(4 / cDel.v) / n)), color: '#e8590c', dash: [5, 4], width: 1.5, label: 'PAC: ε = 4 ln(4/δ)/N' },
+    { type: 'vline', x: cN.v, color: '#adb5bd', dash: [2, 3], width: 1 }], xlim: [0, 300], ylim: [0, 0.4] });
+});
+// VC dimension illustration
+(function drawVC() {
+  const P = [[0.5, 0.15], [0.85, 0.5], [0.5, 0.85], [0.15, 0.5]];
+  const draw = () => {
+    const W = Math.max(300, vc.clientWidth - 8), cw = W / 8, H = cw * 2 + 10, dpr = window.devicePixelRatio || 1;
+    vcc.style.width = W + 'px'; vcc.style.height = H + 'px'; vcc.width = W * dpr; vcc.height = H * dpr;
+    const g = vcc.getContext('2d'); g.setTransform(dpr, 0, 0, dpr, 0, 0); g.clearRect(0, 0, W, H);
+    for (let m = 0; m < 16; m++) {
+      const ox = (m % 8) * cw, oy = Math.floor(m / 8) * (cw + 10), s = cw - 10, lab = P.map((_, i) => (m >> i) & 1);
+      g.strokeStyle = '#dee2e6'; g.strokeRect(ox + 5, oy + 5, s, s);
+      const pos = P.filter((_, i) => lab[i]);
+      if (pos.length) {
+        const x0 = Math.min(...pos.map((p) => p[0])) - 0.07, x1 = Math.max(...pos.map((p) => p[0])) + 0.07, y0 = Math.min(...pos.map((p) => p[1])) - 0.07, y1 = Math.max(...pos.map((p) => p[1])) + 0.07;
+        g.fillStyle = 'rgba(31,111,235,.15)'; g.strokeStyle = '#1f6feb'; g.fillRect(ox + 5 + x0 * s, oy + 5 + y0 * s, (x1 - x0) * s, (y1 - y0) * s); g.strokeRect(ox + 5 + x0 * s, oy + 5 + y0 * s, (x1 - x0) * s, (y1 - y0) * s);
+      }
+      P.forEach((p, i) => { g.fillStyle = lab[i] ? '#2f9e44' : '#c92a2a'; g.beginPath(); g.arc(ox + 5 + p[0] * s, oy + 5 + p[1] * s, 4, 0, 7); g.fill(); });
+    }
+  };
+  window.addEventListener('load', draw); window.addEventListener('resize', draw);
+})();
+
+// ---------- checkpoint ----------
+const P = { eps: Gate.pick('e01', 'eps', [0.02, 0.05, 0.1, 0.2]), del: Gate.pick('e01', 'del', [0.01, 0.05, 0.1]), n: Gate.pick('e01', 'n', [15, 20, 25, 30, 40, 50]) };
+const pv = (v, u) => `<span class="pv">${v}${u ? ' ' + u : ''}</span>`;
+const dP = sample(P.n, 0, ML.RNG(Gate.seed('e01'))), SP = hypS(dP.X, dP.r);
+Gate.checkpoint({ id: 'e01', tasks: [
+  { html: `PAC bound for the rectangle learner: how many examples N guarantee error ≤ ε = ${pv(P.eps)} with probability ≥ 1 − δ, δ = ${pv(P.del)}? (give (4/ε)ln(4/δ))`, answer: 4 / P.eps * Math.log(4 / P.del), tol: 0.01, unit: 'examples' },
+  { html: `Select <b>My dataset</b>, noise 0, N = ${pv(P.n)}. What is the area of the most specific hypothesis S?`, answer: area(SP), tol: 0.01, unit: '' },
+  { html: `For the same S, what is its exact generalisation error (probability mass of C not covered by S)?`, answer: 100 * errS(SP), tol: 0.02, unit: '%' }
+], mcq: [
+  { q: 'The VC dimension of axis-aligned rectangles in 2-D is…', opts: ['2', '3', '4', '5'], a: 2 },
+  { q: 'With label noise, the most specific hypothesis S…', opts: ['always stays inside C', 'may grow to include negatives, so a simpler hypothesis with some training error can generalise better', 'becomes identical to G', 'is no longer defined'], a: 1 }
+] });
+</script>
+</body>
+</html>

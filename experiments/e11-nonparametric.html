@@ -1,0 +1,104 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>E11 · Nonparametric Methods — ML Virtual Lab</title>
+<link rel="stylesheet" href="../assets/css/lab.css">
+</head>
+<body>
+<main id="lab"></main>
+<section class="notes">
+  <div class="note">
+    <h2>Theory</h2>
+    <p>Nonparametric methods assume only that similar inputs have similar outputs; the "model" is the training data itself, and complexity grows with N.</p>
+    <span class="eq">Histogram:  p̂(x) = #{xᵗ in the same bin as x} / (N h)</span>
+    <span class="eq">Naive estimator:  p̂(x) = #{x − h/2 &lt; xᵗ ≤ x + h/2} / (N h)</span>
+    <span class="eq">Kernel (Parzen):  p̂(x) = (1/(N h)) Σₜ K((x − xᵗ)/h),  K(u) = (1/√(2π)) e<sup>−u²/2</sup></span>
+    <span class="eq">k-nearest neighbour:  p̂(x) = k / (2 N d<sub>k</sub>(x))</span>
+    <p>where d<sub>k</sub>(x) is the distance to the k-th nearest sample. The smoothing parameter (h or k) controls the bias–variance trade-off: small h → spiky, high variance; large h → oversmoothed, high bias. In d dimensions the volume term becomes h<sup>d</sup>, which needs exponentially more data (curse of dimensionality).</p>
+    <p><b>k-NN classification</b>: assign x to the majority class among its k nearest training points — equivalent to choosing the class with the largest k-NN estimate of p(x|Cᵢ)P(Cᵢ). Time and memory are O(N) per query.</p>
+  </div>
+  <div class="note">
+    <h2>Procedure</h2>
+    <ol>
+      <li>Density estimation, N = 100: compare histogram, naive, kernel and k-NN estimates with the true density. Vary h (or k) from very small to very large.</li>
+      <li>Read the integrated squared error (ISE) and find the h that minimises it. How does the best h change with N?</li>
+      <li>k-NN classifier: k = 1 gives jagged, over-fitted regions; increase k and compare training and test accuracy.</li>
+    </ol>
+  </div>
+</section>
+<footer class="foot">Machine Learning Virtual Lab · Dept. of ETE, SIT Tumakuru</footer>
+<script src="../assets/js/ml.js"></script>
+<script src="../assets/js/plot.js"></script>
+<script src="../assets/js/ui.js"></script>
+<script src="../assets/js/gate.js"></script>
+<script>
+Gate.guard('e11');
+const L = Lab.init({
+  code: 'E11', title: 'Nonparametric Density Estimation & k-NN Classification', unit: 'Unit 4', lectures: '27–30',
+  co: 'CO4', abl: 'Nonparametric methods',
+  intro: 'Estimate a 1-D density with histograms, the naive estimator, Gaussian kernels and k-nearest neighbours; then classify 2-D data with k-NN and see how the smoothing parameter trades bias against variance.'
+});
+L.group('Density estimation (1-D)');
+const cM = L.radio('est', 'Estimator', [['hist', 'Histogram'], ['naive', 'Naive'], ['kde', 'Gaussian kernel'], ['knn', 'k-NN']], 'kde');
+const cN = L.slider('N', 'Sample size N', { min: 10, max: 2000, step: 10, value: 100 });
+const cH = L.slider('h', 'Bin width / bandwidth h', { min: 0.02, max: 3, step: 0.01, value: 0.4, fmt: (v) => v.toFixed(2) });
+const cKd = L.slider('kd', 'k for k-NN density', { min: 1, max: 100, step: 1, value: 10 });
+L.button('New random data', () => L.newData(), 'ghost');
+L.group('k-NN classifier (2-D)');
+const cDs = L.select('ds', 'Dataset', [['moons', 'Two moons'], ['circles', 'Circles'], ['xor', 'XOR'], ['blobs', 'Three blobs']], 'moons');
+const cKc = L.slider('kc', 'k (neighbours)', { min: 1, max: 51, step: 2, value: 5 });
+const cNs = L.slider('ns', 'Noise', { min: 0, max: 0.6, step: 0.01, value: 0.25, fmt: (v) => v.toFixed(2) });
+
+const pD = L.plot('Density estimate vs true density', { xlabel: 'x', ylabel: 'p(x)', legend: 'tr' });
+const pI = L.plot('Integrated squared error vs h (kernel)', { xlabel: 'h', ylabel: 'ISE', logx: true, legend: 'tr' });
+const pC = L.plot('k-NN decision regions', { xlabel: 'x₁', ylabel: 'x₂', equal: true, legend: 'tr' });
+const pA = L.plot('k-NN accuracy vs k', { xlabel: 'k', ylabel: 'accuracy (%)', legend: 'br' });
+
+const truePdf = (x) => 0.6 * ML.normPdf(x, -1, 0.7) + 0.4 * ML.normPdf(x, 2, 1);
+function sample(n, rng) { const X = []; for (let i = 0; i < n; i++) X.push(rng.uniform() < 0.6 ? -1 + 0.7 * rng.normal() : 2 + rng.normal()); return X; }
+const est = {
+  hist: (X, h) => (x) => { const o = -6, b = Math.floor((x - o) / h), lo = o + b * h; return X.filter((v) => v >= lo && v < lo + h).length / (X.length * h); },
+  naive: (X, h) => (x) => X.filter((v) => v > x - h / 2 && v <= x + h / 2).length / (X.length * h),
+  kde: (X, h) => (x) => ML.sum(X.map((v) => ML.normPdf((x - v) / h, 0, 1))) / (X.length * h),
+  knn: (X, k) => (x) => { const d = X.map((v) => Math.abs(x - v)).sort((a, b) => a - b), dk = d[Math.min(k, X.length) - 1] || 1e-9; return k / (2 * X.length * Math.max(dk, 1e-9)); }
+};
+const xs = ML.linspace(-5, 6, 600), dx = xs[1] - xs[0];
+const ise = (f) => ML.sum(xs.map((x) => Math.pow(f(x) - truePdf(x), 2))) * dx;
+function knnClass(Xtr, ytr, k) { return (x) => { const d = Xtr.map((p, i) => [(p[0] - x[0]) ** 2 + (p[1] - x[1]) ** 2, ytr[i]]).sort((a, b) => a[0] - b[0]); const K = Math.max(...ytr) + 1, v = new Array(K).fill(0); for (let i = 0; i < Math.min(k, d.length); i++) v[d[i][1]]++; return v.map((c) => c / Math.min(k, d.length)); }; }
+L.onUpdate(() => {
+  L.show('h', cM.v !== 'knn'); L.show('kd', cM.v === 'knn');
+  const X = sample(cN.v, L.rng(1)), f = cM.v === 'knn' ? est.knn(X, cKd.v) : est[cM.v](X, cH.v);
+  pD.draw({ series: [{ type: 'line', x: xs, y: xs.map(truePdf), color: '#868e96', dash: [5, 4], width: 1.5, label: 'true p(x)' }, { type: 'line', x: xs, y: xs.map(f), color: '#7048e8', width: 2, label: { hist: 'histogram', naive: 'naive', kde: 'Gaussian kernel', knn: 'k-NN' }[cM.v] },
+    { type: 'scatter', x: X.slice(0, 300), y: X.slice(0, 300).map(() => -0.012), color: '#1f6feb', size: 1.5, label: 'samples' }], xlim: [-5, 6], ylim: [-0.03, 0.6] });
+  L.metrics([{ label: 'ISE of this estimate', value: ise(f).toExponential(3) }, { label: cM.v === 'knn' ? 'k' : 'h', value: cM.v === 'knn' ? cKd.v : cH.v.toFixed(2) }, { label: 'N', value: cN.v }]);
+});
+L.onHeavy(() => {
+  const X = sample(cN.v, L.rng(1)), hs = ML.linspace(Math.log10(0.03), Math.log10(3), 30).map((v) => Math.pow(10, v)), I = hs.map((h) => ise(est.kde(X, h))), bi = I.indexOf(Math.min(...I));
+  pI.draw({ series: [{ type: 'line', x: hs, y: I, color: '#1f6feb', width: 2, markers: 2, label: 'kernel ISE' }, { type: 'vline', x: hs[bi], color: '#2f9e44', dash: [3, 3], width: 1 }, { type: 'vline', x: cH.v, color: '#e8590c', dash: [2, 2], width: 1 }] });
+  const r = ML.RNG(Gate.seed('e11') + cDs.v.length), d = ML.dataset(cDs.v, 300, cDs.v === 'blobs' ? 0.9 + cNs.v * 2 : cNs.v * (cDs.v === 'xor' ? 1 : 0.6), r, { k: 3 }), s = ML.split(d.X, d.y, 0.6, r), b = ML.bounds(d.X, 0.4);
+  const clf = knnClass(s.Xtr, s.ytr, cKc.v), K = Math.max(...d.y) + 1;
+  pC.draw({ series: [ML.regions((a, c) => clf([a, c]), b.x, b.y, 90, 70, K)].concat(ML.scatterByClass(s.Xtr, s.ytr, { size: 3 })), xlim: b.x, ylim: b.y });
+  const ks = [1, 3, 5, 9, 15, 25, 41, 61], tr = [], te = [];
+  const am = (P) => P.indexOf(Math.max(...P));
+  ks.forEach((k) => { const c = knnClass(s.Xtr, s.ytr, k); tr.push(100 * ML.accuracy(s.Xtr.map((x) => am(c(x))), s.ytr)); te.push(100 * ML.accuracy(s.Xte.map((x) => am(c(x))), s.yte)); });
+  pA.draw({ series: [{ type: 'line', x: ks, y: tr, color: '#1f6feb', width: 2, markers: 3, label: 'training' }, { type: 'line', x: ks, y: te, color: '#e8590c', width: 2, markers: 3, label: 'test' }, { type: 'vline', x: cKc.v, color: '#adb5bd', dash: [3, 3], width: 1 }], ylim: [50, 101] });
+});
+
+const P = { s: Gate.pick('e11', 's', [[1, 2, 2.5, 4], [0, 1.5, 2, 3.5], [2, 3, 3.5, 6], [1, 1.5, 3, 5]]), x: Gate.pick('e11', 'x', [2, 2.5, 3]), h: Gate.pick('e11', 'h', [0.5, 1]),
+  hs: Gate.pick('e11', 'hs', [[1.2, 1.7, 2.1, 2.4, 3.3, 3.8, 4.4, 5.6], [0.4, 1.1, 1.3, 2.2, 2.6, 2.9, 3.4, 4.8]]), hb: Gate.pick('e11', 'hb', [1, 2]), k: Gate.pick('e11', 'k', [2, 3]) };
+const pv = (v, u) => `<span class="pv">${v}${u ? ' ' + u : ''}</span>`;
+const kdeP = ML.sum(P.s.map((v) => ML.normPdf((P.x - v) / P.h, 0, 1))) / (P.s.length * P.h);
+const bin = Math.floor(3 / P.hb), cnt = P.hs.filter((v) => v >= bin * P.hb && v < (bin + 1) * P.hb).length;
+const dk = P.hs.map((v) => Math.abs(3 - v)).sort((a, b) => a - b)[P.k - 1];
+Gate.checkpoint({ id: 'e11', tasks: [
+  { html: `Sample ${pv(P.s.join(', '))}. Gaussian-kernel (Parzen) estimate with h = ${pv(P.h)}: what is p̂(x) at x = ${pv(P.x)}?`, answer: kdeP, tol: 0.01, unit: '' },
+  { html: `Sample ${pv(P.hs.join(', '))} (N = 8). Histogram with origin 0 and bin width h = ${pv(P.hb)}: what is p̂(3)?`, answer: cnt / (P.hs.length * P.hb), abs: 0.001, unit: '' },
+  { html: `Same sample: k-NN density estimate with k = ${pv(P.k)} at x = 3, p̂(x) = k/(2N d<sub>k</sub>(x))?`, answer: P.k / (2 * P.hs.length * dk), tol: 0.01, unit: '' }
+], mcq: [
+  { q: 'Making the kernel bandwidth h very small gives an estimate that…', opts: ['is very smooth (high bias)', 'is spiky with a peak at every sample (high variance)', 'equals the true density', 'is identically zero'], a: 1 },
+  { q: 'In a k-NN classifier, increasing k…', opts: ['makes the boundary smoother and reduces variance', 'always increases training accuracy', 'makes the classifier parametric', 'removes the need to store the training set'], a: 0 }
+] });
+</script>
+</body>
+</html>

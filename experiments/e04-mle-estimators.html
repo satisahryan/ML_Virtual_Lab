@@ -1,0 +1,131 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>E4 · Maximum Likelihood & Estimators — ML Virtual Lab</title>
+<link rel="stylesheet" href="../assets/css/lab.css">
+</head>
+<body>
+<main id="lab"></main>
+<section class="notes">
+  <div class="note">
+    <h2>Theory</h2>
+    <p>Given an i.i.d. sample 𝒳 = {xᵗ}, t = 1…N, the <b>maximum likelihood estimate</b> maximises the log likelihood ℒ(θ|𝒳) = Σ log p(xᵗ|θ):</p>
+    <span class="eq">Bernoulli: p̂ = Σxᵗ / N      Gaussian: m = Σxᵗ / N,   s² = Σ(xᵗ − m)² / N</span>
+    <p><b>Evaluating an estimator.</b> An estimator d(𝒳) of θ has bias b = E[d] − θ, variance E[(d − E[d])²] and mean squared error</p>
+    <span class="eq">MSE = E[(d − θ)²] = variance + bias²</span>
+    <p>m is unbiased; the MLE s² is biased, E[s²] = (N − 1)σ²/N, so its bias is −σ²/N. Dividing by N − 1 removes the bias (but the MLE has slightly lower MSE). Both are <i>consistent</i>: errors vanish as N → ∞.</p>
+    <p><b>Bayes' estimator.</b> With a prior θ ~ N(μ₀, σ₀²) on the mean of N(θ, σ²) data, the posterior mean (= MAP estimate) is</p>
+    <span class="eq">θ̂ = [ (N/σ²) m + (1/σ₀²) μ₀ ] / [ N/σ² + 1/σ₀² ]</span>
+    <p>a weighted average of the sample mean and the prior mean; the prior dominates for small N and is forgotten for large N.</p>
+  </div>
+  <div class="note">
+    <h2>Procedure</h2>
+    <ol>
+      <li>Bernoulli, p = 0.3, N = 10: look at the likelihood curve of one sample and the spread of p̂ over many repetitions. Increase N.</li>
+      <li>Gaussian, σ² = 4: compare the histograms of the MLE s² and the unbiased estimator for N = 5. Read bias, variance and MSE of both.</li>
+      <li>On the bias/variance/MSE vs N plot, check bias = −σ²/N and that MSE → 0.</li>
+      <li>Set a prior N(μ₀, σ₀²) far from the true mean; watch the Bayes estimate move from μ₀ towards m as N grows.</li>
+    </ol>
+  </div>
+</section>
+<footer class="foot">Machine Learning Virtual Lab · Dept. of ETE, SIT Tumakuru</footer>
+<script src="../assets/js/ml.js"></script>
+<script src="../assets/js/plot.js"></script>
+<script src="../assets/js/ui.js"></script>
+<script src="../assets/js/gate.js"></script>
+<script>
+Gate.guard('e04');
+const L = Lab.init({
+  code: 'E4', title: 'Maximum Likelihood Estimation, Bias–Variance & Bayes\' Estimator', unit: 'Unit 2', lectures: '11–13',
+  co: 'CO2', abl: 'Parametric methods',
+  intro: 'Estimate parameters by maximum likelihood, repeat the experiment many times to measure bias, variance and MSE of each estimator, and compare with a Bayes (MAP) estimator that uses a prior.'
+});
+L.group('Population');
+const cD = L.radio('dist', 'Distribution', [['bern', 'Bernoulli(p)'], ['gauss', 'Gaussian(μ, σ²)']], 'gauss');
+const cP = L.slider('p', 'True p', { min: 0.05, max: 0.95, step: 0.01, value: 0.3, fmt: (v) => v.toFixed(2) });
+const cMu = L.slider('mu', 'True mean μ', { min: -5, max: 5, step: 0.1, value: 1, fmt: (v) => v.toFixed(1) });
+const cV = L.slider('var', 'True variance σ²', { min: 0.25, max: 9, step: 0.25, value: 4, fmt: (v) => v.toFixed(2) });
+L.group('Experiment');
+const cN = L.slider('N', 'Sample size N', { min: 2, max: 200, step: 1, value: 5 });
+const cM = L.slider('M', 'Repetitions', { min: 200, max: 5000, step: 100, value: 2000 });
+L.button('New random data', () => L.newData(), 'ghost');
+L.group('Prior for Bayes\' estimator (mean)');
+const cM0 = L.slider('m0', 'Prior mean μ₀', { min: -5, max: 5, step: 0.1, value: -2, fmt: (v) => v.toFixed(1) });
+const cS0 = L.slider('s0', 'Prior std σ₀', { min: 0.1, max: 5, step: 0.1, value: 0.5, fmt: (v) => v.toFixed(1) });
+
+const pA = L.plot('Distribution of the estimates over repetitions', { xlabel: 'estimate', ylabel: 'relative frequency', legend: 'tr' });
+const pL = L.plot('Log-likelihood of one sample', { xlabel: 'parameter', ylabel: 'log L', legend: 'br' });
+const pB = L.plot('Bias, variance and MSE vs N (simulation dots, theory lines)', { xlabel: 'N', ylabel: 'value', logx: true, legend: 'tr' });
+const pY = L.plot('Bayes estimate vs MLE as data accumulate (one sequence)', { xlabel: 'N', ylabel: 'estimate of μ', logx: true, legend: 'tr' });
+const tab = L.panel('Estimator comparison at current N', true);
+
+function hist(vals, lo, hi, nb) { const h = new Array(nb).fill(0), w = (hi - lo) / nb; vals.forEach((v) => { const k = Math.floor((v - lo) / w); if (k >= 0 && k < nb) h[k]++; }); return { x: h.map((_, i) => lo + (i + 0.5) * w), y: h.map((c) => c / vals.length) }; }
+function stats(est, th) { const m = ML.mean(est), v = ML.variance(est); return { mean: m, bias: m - th, var: v, mse: v + (m - th) * (m - th) }; }
+function runGauss(N, M, mu, s2, rng) {
+  const ml = [], ub = [], mm = [];
+  for (let r = 0; r < M; r++) { const x = []; for (let i = 0; i < N; i++) x.push(mu + Math.sqrt(s2) * rng.normal()); const m = ML.mean(x), ss = ML.sum(x.map((v) => (v - m) * (v - m))); ml.push(ss / N); ub.push(ss / (N - 1)); mm.push(m); }
+  return { ml, ub, mm };
+}
+L.onUpdate(() => {
+  const bern = cD.v === 'bern'; L.show('p', bern); L.show('mu', !bern); L.show('var', !bern);
+  const N = cN.v, M = cM.v, rng = L.rng(1);
+  if (bern) {
+    const p = cP.v, est = []; for (let r = 0; r < M; r++) { let k = 0; for (let i = 0; i < N; i++) if (rng.uniform() < p) k++; est.push(k / N); }
+    const h = hist(est, -0.025, 1.025, 21), s = stats(est, p);
+    pA.draw({ series: [{ type: 'bar', x: h.x, y: h.y, color: '#1f6feb', label: 'p̂ = k/N' }, { type: 'vline', x: p, color: '#c92a2a', dash: [4, 3], width: 1.5 }], xlim: [-0.05, 1.05] });
+    let k = 0; const r1 = L.rng(3); for (let i = 0; i < N; i++) if (r1.uniform() < p) k++;
+    const ps = ML.linspace(0.005, 0.995, 300);
+    pL.draw({ opts: { xlabel: 'p' }, series: [{ type: 'line', x: ps, y: ps.map((q) => k * Math.log(q) + (N - k) * Math.log(1 - q)), color: '#7048e8', width: 2, label: k + ' successes in ' + N }, { type: 'vline', x: k / N, color: '#2f9e44', dash: [3, 3], width: 1 }], xlim: [0, 1] });
+    L.table(tab, ['Estimator', 'mean', 'bias', 'variance', 'MSE', 'theory variance p(1−p)/N'], [['p̂ = k/N', s.mean.toFixed(4), s.bias.toFixed(5), s.var.toFixed(5), s.mse.toFixed(5), (p * (1 - p) / N).toFixed(5)]]);
+    L.metrics([{ label: 'MLE p̂ (one sample)', value: (k / N).toFixed(4) }, { label: 'Bias of p̂', value: s.bias.toFixed(4), sub: 'theory 0' }, { label: 'Var of p̂', value: s.var.toFixed(5), sub: 'theory ' + (p * (1 - p) / N).toFixed(5) }]);
+    return;
+  }
+  const mu = cMu.v, s2 = cV.v, g = runGauss(N, M, mu, s2, rng), a = stats(g.ml, s2), b = stats(g.ub, s2), c = stats(g.mm, mu);
+  const hi = s2 * 3.2, h1 = hist(g.ml, 0, hi, 40), h2 = hist(g.ub, 0, hi, 40);
+  pA.draw({ opts: { xlabel: 'estimate of σ²' }, series: [{ type: 'line', x: h1.x, y: h1.y, color: '#1f6feb', width: 2, label: 'MLE s² (÷N)' }, { type: 'line', x: h2.x, y: h2.y, color: '#e8590c', width: 2, label: 'unbiased (÷(N−1))' },
+    { type: 'vline', x: s2, color: '#c92a2a', dash: [4, 3], width: 1.5 }, { type: 'vline', x: a.mean, color: '#1f6feb', dash: [2, 2], width: 1 }, { type: 'vline', x: b.mean, color: '#e8590c', dash: [2, 2], width: 1 }], xlim: [0, hi] });
+  const r1 = L.rng(3), x1 = []; for (let i = 0; i < N; i++) x1.push(mu + Math.sqrt(s2) * r1.normal());
+  const m1 = ML.mean(x1), ms = ML.linspace(mu - 4, mu + 4, 300);
+  pL.draw({ opts: { xlabel: 'μ (σ² known)' }, series: [{ type: 'line', x: ms, y: ms.map((t) => -ML.sum(x1.map((v) => (v - t) * (v - t))) / (2 * s2)), color: '#7048e8', width: 2, label: 'log L(μ) + const' }, { type: 'vline', x: m1, color: '#2f9e44', dash: [3, 3], width: 1 }] });
+  L.table(tab, ['Estimator', 'mean', 'bias (sim)', 'bias (theory)', 'variance', 'MSE'], [
+    ['m (sample mean)', c.mean.toFixed(4), c.bias.toFixed(4), '0', c.var.toFixed(4), c.mse.toFixed(4)],
+    ['s² MLE (÷N)', a.mean.toFixed(4), a.bias.toFixed(4), (-s2 / N).toFixed(4), a.var.toFixed(4), a.mse.toFixed(4)],
+    ['s² unbiased (÷(N−1))', b.mean.toFixed(4), b.bias.toFixed(4), '0', b.var.toFixed(4), b.mse.toFixed(4)]]);
+  const prec = N / s2 + 1 / (cS0.v * cS0.v), bay = (N / s2 * m1 + cM0.v / (cS0.v * cS0.v)) / prec;
+  L.metrics([
+    { label: 'MLE m (one sample)', value: m1.toFixed(4) },
+    { label: 'Bayes estimate θ̂', value: bay.toFixed(4), sub: 'weight on m: ' + (N / s2 / prec).toFixed(3) },
+    { label: 'Bias of MLE s²', value: a.bias.toFixed(4), sub: 'theory −σ²/N = ' + (-s2 / N).toFixed(4) },
+    { label: 'MSE: MLE / unbiased', value: a.mse.toFixed(3) + ' / ' + b.mse.toFixed(3) }
+  ]);
+});
+L.onHeavy(() => {
+  if (cD.v === 'bern') { pB.draw({ series: [{ type: 'line', x: [2, 200], y: [0, 0], color: '#adb5bd' }] }); pY.draw({ series: [{ type: 'line', x: [2, 200], y: [0, 0], color: '#adb5bd' }] }); return; }
+  const mu = cMu.v, s2 = cV.v, Ns = [2, 3, 5, 8, 12, 20, 35, 60, 100, 200], rng = L.rng(4), bi = [], va = [], ms = [];
+  Ns.forEach((N) => { const s = stats(runGauss(N, 600, mu, s2, rng).ml, s2); bi.push(s.bias); va.push(s.var); ms.push(s.mse); });
+  const nn = ML.linspace(2, 200, 200);
+  pB.draw({ series: [{ type: 'line', x: nn, y: nn.map((N) => -s2 / N), color: '#1f6feb', width: 1.5, label: 'bias −σ²/N' }, { type: 'scatter', x: Ns, y: bi, color: '#1f6feb', size: 3.5 },
+    { type: 'line', x: nn, y: nn.map((N) => 2 * (N - 1) * s2 * s2 / (N * N)), color: '#e8590c', width: 1.5, label: 'variance 2(N−1)σ⁴/N²' }, { type: 'scatter', x: Ns, y: va, color: '#e8590c', size: 3.5 },
+    { type: 'line', x: nn, y: nn.map((N) => 2 * (N - 1) * s2 * s2 / (N * N) + s2 * s2 / (N * N)), color: '#7048e8', width: 1.5, label: 'MSE = var + bias²' }, { type: 'scatter', x: Ns, y: ms, color: '#7048e8', size: 3.5 }, { type: 'hline', y: 0, color: '#adb5bd', width: 1 }], xlim: [2, 200] });
+  const r2 = L.rng(6), seq = []; for (let i = 0; i < 200; i++) seq.push(mu + Math.sqrt(s2) * r2.normal());
+  const nx = [], mle = [], bay = []; let s = 0;
+  seq.forEach((v, i) => { s += v; const N = i + 1, m = s / N, prec = N / s2 + 1 / (cS0.v * cS0.v); nx.push(N); mle.push(m); bay.push((N / s2 * m + cM0.v / (cS0.v * cS0.v)) / prec); });
+  pY.draw({ series: [{ type: 'line', x: nx, y: mle, color: '#1f6feb', width: 1.6, label: 'MLE m' }, { type: 'line', x: nx, y: bay, color: '#e8590c', width: 2, label: 'Bayes θ̂' }, { type: 'hline', y: mu, color: '#c92a2a', dash: [4, 3], width: 1 }, { type: 'hline', y: cM0.v, color: '#adb5bd', dash: [2, 3], width: 1 }], xlim: [1, 200] });
+});
+
+const P = { N: Gate.pick('e04', 'N', [20, 25, 40, 50, 80]), k: Gate.pick('e04', 'k', [3, 7, 9, 11, 13]), s2: Gate.pick('e04', 's2', [2, 3, 4, 6, 9]), n2: Gate.pick('e04', 'n2', [4, 5, 8, 10, 12]),
+  bN: Gate.pick('e04', 'bN', [4, 9, 16, 25]), bm: Gate.pick('e04', 'bm', [2.4, 3.1, 4.6, 5.2]), bs: Gate.pick('e04', 'bs', [2, 3]), b0: Gate.pick('e04', 'b0', [0, 1, 1.5]), bs0: Gate.pick('e04', 'bs0', [0.5, 1]) };
+const pv = (v, u) => `<span class="pv">${v}${u ? ' ' + u : ''}</span>`;
+const prec = P.bN / (P.bs * P.bs) + 1 / (P.bs0 * P.bs0);
+Gate.checkpoint({ id: 'e04', tasks: [
+  { html: `A coin is tossed N = ${pv(P.N)} times and lands heads ${pv(P.k)} times. What is the maximum-likelihood estimate of p(heads)?`, answer: P.k / P.N, abs: 0.002, unit: '' },
+  { html: `For Gaussian data with σ² = ${pv(P.s2)} and N = ${pv(P.n2)}, what is the bias of the MLE variance estimator s² = Σ(xᵗ − m)²/N?`, answer: -P.s2 / P.n2, abs: 0.005, unit: '' },
+  { html: `N = ${pv(P.bN)} observations from N(θ, σ²) with σ = ${pv(P.bs)} have sample mean m = ${pv(P.bm)}. With prior θ ~ N(${pv(P.b0)}, ${pv(P.bs0 + '²')}), what is the Bayes (posterior-mean) estimate of θ?`, answer: (P.bN / (P.bs * P.bs) * P.bm + P.b0 / (P.bs0 * P.bs0)) / prec, abs: 0.01, unit: '' }
+], mcq: [
+  { q: 'The MSE of an estimator equals…', opts: ['bias + variance', 'variance + bias²', 'bias² − variance', 'variance only'], a: 1 },
+  { q: 'As N grows, Bayes\' estimate of the mean…', opts: ['stays at the prior mean μ₀', 'approaches the sample mean m (the data outweigh the prior)', 'becomes biased towards zero', 'diverges'], a: 1 }
+] });
+</script>
+</body>
+</html>

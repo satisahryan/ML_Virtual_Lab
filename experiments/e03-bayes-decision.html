@@ -1,0 +1,113 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>E3 · Bayesian Decision Theory — ML Virtual Lab</title>
+<link rel="stylesheet" href="../assets/css/lab.css">
+</head>
+<body>
+<main id="lab"></main>
+<section class="notes">
+  <div class="note">
+    <h2>Theory</h2>
+    <p><b>Bayes' rule</b> turns the prior P(Cᵢ) and the class likelihood p(x|Cᵢ) into the posterior:</p>
+    <span class="eq">P(Cᵢ|x) = p(x|Cᵢ) P(Cᵢ) / Σₖ p(x|Cₖ) P(Cₖ)</span>
+    <p>The Bayes classifier picks the class with the highest posterior; equivalently it uses discriminant functions gᵢ(x) = log p(x|Cᵢ) + log P(Cᵢ). For two Gaussian classes with equal variance σ² and μ₁ &lt; μ₂ the boundary is a single point:</p>
+    <span class="eq">x* = (μ₁ + μ₂)/2 + σ² ln(P(C₁)/P(C₂)) / (μ₂ − μ₁)</span>
+    <p>With unequal variances the boundary has two points (quadratic discriminant). The <b>Bayes error</b> ∫ min(p(x|C₁)P(C₁), p(x|C₂)P(C₂)) dx is the lowest error any classifier can achieve; with equal priors and variances it is Φ(−|μ₂ − μ₁| / 2σ).</p>
+    <p><b>Losses and risks.</b> If λ<sub>ik</sub> is the loss for choosing Cᵢ when the truth is Cₖ, the expected risk is R(αᵢ|x) = Σₖ λ<sub>ik</sub> P(Cₖ|x); we choose the action with minimum risk. A <b>reject</b> action with loss λ (0 &lt; λ &lt; 1, 0/1 loss otherwise) is chosen when max P(Cᵢ|x) &lt; 1 − λ.</p>
+  </div>
+  <div class="note">
+    <h2>Procedure</h2>
+    <ol>
+      <li>Equal variances σ = 1, μ₁ = 0, μ₂ = 2, P(C₁) = 0.5: the boundary is at x = 1. Change P(C₁) to 0.8 and check the formula for x*.</li>
+      <li>Make σ₂ = 2σ₁: two boundary points appear. Why?</li>
+      <li>Set λ₁₂ (cost of calling a C₂ case C₁) = 5: the boundary moves to protect against the costly error.</li>
+      <li>Enable reject with λ = 0.2 and read the width of the reject region.</li>
+      <li>Use the factory calculator for the CO1 sample question (35 %, 35 %, 30 % output, 1.5 %, 1 %, 2 % defective).</li>
+    </ol>
+  </div>
+</section>
+<footer class="foot">Machine Learning Virtual Lab · Dept. of ETE, SIT Tumakuru</footer>
+<script src="../assets/js/ml.js"></script>
+<script src="../assets/js/plot.js"></script>
+<script src="../assets/js/ui.js"></script>
+<script src="../assets/js/gate.js"></script>
+<script>
+Gate.guard('e03');
+const L = Lab.init({
+  code: 'E3', title: 'Bayesian Decision Theory — Posteriors, Losses, Risk & Reject', unit: 'Unit 1', lectures: '8–10',
+  co: 'CO1', abl: 'Bayes classifier',
+  intro: 'Two classes with Gaussian likelihoods: see how priors, variances and losses move the decision boundary, compute the Bayes error, add a reject option — and solve discrete Bayes problems.'
+});
+L.group('Class C₁');
+const cM1 = L.slider('m1', 'Mean μ₁', { min: -4, max: 4, step: 0.1, value: 0, fmt: (v) => v.toFixed(1) });
+const cS1 = L.slider('s1', 'Std. dev. σ₁', { min: 0.3, max: 3, step: 0.05, value: 1, fmt: (v) => v.toFixed(2) });
+const cP1 = L.slider('p1', 'Prior P(C₁)', { min: 0.05, max: 0.95, step: 0.01, value: 0.5, fmt: (v) => v.toFixed(2) });
+L.group('Class C₂');
+const cM2 = L.slider('m2', 'Mean μ₂', { min: -4, max: 4, step: 0.1, value: 2, fmt: (v) => v.toFixed(1) });
+const cS2 = L.slider('s2', 'Std. dev. σ₂', { min: 0.3, max: 3, step: 0.05, value: 1, fmt: (v) => v.toFixed(2) });
+L.group('Losses');
+const cL12 = L.slider('l12', 'λ₁₂ (choose C₁, truth C₂)', { min: 0.1, max: 10, step: 0.1, value: 1, fmt: (v) => v.toFixed(1) });
+const cL21 = L.slider('l21', 'λ₂₁ (choose C₂, truth C₁)', { min: 0.1, max: 10, step: 0.1, value: 1, fmt: (v) => v.toFixed(1) });
+const cRj = L.check('rej', 'Reject option (0/1 loss + reject loss λ)', false);
+const cLr = L.slider('lr', 'Reject loss λ', { min: 0.01, max: 0.5, step: 0.01, value: 0.2, fmt: (v) => v.toFixed(2) });
+L.group('Discrete Bayes: factories');
+const cFac = L.text('fac', 'Share % and defect % per factory', 'A 35 1.5\nB 35 1\nC 30 2', 4);
+
+const pL = L.plot('p(x|Cᵢ)·P(Cᵢ) and decision regions', { xlabel: 'x', ylabel: 'joint density', legend: 'tr' });
+const pP = L.plot('Posteriors P(Cᵢ|x) and risks', { xlabel: 'x', ylabel: 'probability / risk', legend: 'tr' });
+const tab = L.panel('Factory calculator: P(factory | defective)', true);
+
+const xs = ML.linspace(-8, 10, 1801);
+function analyse(o) {
+  const j1 = xs.map((x) => ML.normPdf(x, o.m1, o.s1) * o.p1), j2 = xs.map((x) => ML.normPdf(x, o.m2, o.s2) * (1 - o.p1));
+  const post1 = xs.map((_, i) => j1[i] / (j1[i] + j2[i] || 1e-300));
+  // decision with losses: choose C1 if R1 = l12*P2 < R2 = l21*P1
+  const dec = post1.map((p) => { const R1 = o.l12 * (1 - p), R2 = o.l21 * p; if (o.rej && Math.min(1 - p, p) > o.lr) return 0; return R1 < R2 ? 1 : 2; });
+  const bnd = []; for (let i = 1; i < xs.length; i++) if (dec[i] !== dec[i - 1]) bnd.push((xs[i] + xs[i - 1]) / 2);
+  const dx = xs[1] - xs[0]; let err = 0, berr = 0, rejm = 0;
+  xs.forEach((_, i) => { berr += Math.min(j1[i], j2[i]) * dx; if (dec[i] === 1) err += j2[i] * dx; else if (dec[i] === 2) err += j1[i] * dx; else rejm += (j1[i] + j2[i]) * dx; });
+  return { j1, j2, post1, dec, bnd, err, berr, rejm };
+}
+L.onUpdate(() => {
+  L.show('lr', cRj.v);
+  const o = { m1: cM1.v, s1: cS1.v, p1: cP1.v, m2: cM2.v, s2: cS2.v, l12: cL12.v, l21: cL21.v, rej: cRj.v, lr: cLr.v }, a = analyse(o);
+  const ymax = Math.max(...a.j1, ...a.j2) * 1.15, bands = [];
+  let st = 0; for (let i = 1; i <= xs.length; i++) if (i === xs.length || a.dec[i] !== a.dec[st]) { bands.push({ type: 'rect', x0: xs[st], x1: xs[i - 1], y0: 0, y1: ymax, color: a.dec[st] === 1 ? ML.CLS[0] : a.dec[st] === 2 ? ML.CLS[1] : '#868e96', alpha: 0.08 }); st = i; }
+  pL.draw({ series: bands.concat([{ type: 'line', x: xs, y: a.j1, color: ML.CLS[0], width: 2, label: 'p(x|C₁)P(C₁)' }, { type: 'line', x: xs, y: a.j2, color: ML.CLS[1], width: 2, label: 'p(x|C₂)P(C₂)' }],
+    a.bnd.map((b) => ({ type: 'vline', x: b, color: '#212529', dash: [4, 3], width: 1 }))), xlim: [-6, 8], ylim: [0, ymax] });
+  pP.draw({ series: bands.map((b) => Object.assign({}, b, { y1: 1.05 })).concat([
+    { type: 'line', x: xs, y: a.post1, color: ML.CLS[0], width: 2, label: 'P(C₁|x)' }, { type: 'line', x: xs, y: a.post1.map((p) => 1 - p), color: ML.CLS[1], width: 2, label: 'P(C₂|x)' },
+    { type: 'line', x: xs, y: a.post1.map((p) => Math.min(1.05, o.l12 * (1 - p) / Math.max(o.l12, o.l21))), color: ML.CLS[0], dash: [5, 4], width: 1, label: 'R(α₁|x) (scaled)' },
+    { type: 'line', x: xs, y: a.post1.map((p) => Math.min(1.05, o.l21 * p / Math.max(o.l12, o.l21))), color: ML.CLS[1], dash: [5, 4], width: 1, label: 'R(α₂|x) (scaled)' }],
+    o.rej ? [{ type: 'hline', y: 1 - o.lr, color: '#868e96', dash: [3, 3], width: 1 }] : []), xlim: [-6, 8], ylim: [0, 1.05] });
+  const eqx = o.s1 === o.s2 && o.m1 !== o.m2 ? (o.m1 + o.m2) / 2 + o.s1 * o.s1 * Math.log(o.p1 / (1 - o.p1)) / (o.m2 - o.m1) : null;
+  L.metrics([
+    { label: 'Decision boundary x*', value: a.bnd.length ? a.bnd.map((b) => b.toFixed(3)).join(', ') : 'none', sub: eqx !== null && o.l12 === o.l21 && !o.rej ? 'formula: ' + eqx.toFixed(3) : a.bnd.length > 1 ? 'quadratic: two points' : '' },
+    { label: 'Bayes error', value: (100 * a.berr).toFixed(2), unit: '%', sub: 'min over all classifiers (0/1 loss)' },
+    { label: 'Error of this rule', value: (100 * a.err).toFixed(2), unit: '%' },
+    { label: 'Rejected fraction', value: o.rej ? (100 * a.rejm).toFixed(2) : '—', unit: o.rej ? '%' : '' }
+  ]);
+  // factory calculator
+  const rows = cFac.v.split(/\n/).map((l) => l.trim().split(/[\s,;]+/)).filter((r) => r.length >= 3 && isFinite(+r[1]) && isFinite(+r[2]));
+  const joint = rows.map((r) => (+r[1] / 100) * (+r[2] / 100)), pd = ML.sum(joint);
+  L.table(tab, ['Factory', 'P(F) prior', 'P(D|F) likelihood', 'P(D|F)P(F)', 'P(F|D) posterior'],
+    rows.map((r, i) => [r[0], (+r[1] / 100).toFixed(4), (+r[2] / 100).toFixed(4), joint[i].toFixed(6), (joint[i] / pd).toFixed(4)]).concat([['Σ = P(D)', '', '', pd.toFixed(6), '1.0000']]));
+});
+
+const FP = Gate.pick('e03', 'fac', [[40, 35, 25, 2, 1.5, 1], [30, 45, 25, 1, 2, 3], [50, 30, 20, 1.2, 2.5, 3], [25, 35, 40, 3, 2, 1], [45, 25, 30, 1.5, 3, 2]]);
+const P = { m1: Gate.pick('e03', 'm1', [0, 1, 2]), dm: Gate.pick('e03', 'dm', [1.5, 2, 2.5, 3]), p1: Gate.pick('e03', 'p1', [0.6, 0.7, 0.75, 0.8]), d2: Gate.pick('e03', 'd2', [1, 1.5, 2, 2.5, 3]) };
+const pv = (v, u) => `<span class="pv">${v}${u ? ' ' + u : ''}</span>`;
+const pA = FP[0] * FP[3] / (FP[0] * FP[3] + FP[1] * FP[4] + FP[2] * FP[5]);
+Gate.checkpoint({ id: 'e03', tasks: [
+  { html: `Factories A, B, C produce ${pv(FP[0] + ' %')}, ${pv(FP[1] + ' %')} and ${pv(FP[2] + ' %')} of the bulbs; ${pv(FP[3] + ' %')}, ${pv(FP[4] + ' %')} and ${pv(FP[5] + ' %')} of their bulbs are defective. A randomly chosen bulb is defective: what is the probability it came from factory A?`, answer: pA, tol: 0.01, unit: '' },
+  { html: `Two classes with σ₁ = σ₂ = 1, μ₁ = ${pv(P.m1)}, μ₂ = ${pv(P.m1 + P.dm)} and P(C₁) = ${pv(P.p1)} (0/1 loss). Where is the decision boundary x*?`, answer: P.m1 + P.dm / 2 + Math.log(P.p1 / (1 - P.p1)) / P.dm, abs: 0.02, unit: '' },
+  { html: `Equal priors, σ₁ = σ₂ = 1 and |μ₂ − μ₁| = ${pv(P.d2)}: what is the Bayes error?`, answer: 100 * ML.normCdf(-P.d2 / 2), abs: 0.1, unit: '%' }
+], mcq: [
+  { q: 'If wrongly calling a C₂ case "C₁" becomes much more costly (λ₁₂ ≫ λ₂₁), the Bayes rule…', opts: ['chooses C₁ more often', 'chooses C₂ more often: the region for C₁ shrinks', 'does not change', 'always rejects'], a: 1 },
+  { q: 'With 0/1 loss and reject loss λ, we reject when…', opts: ['max P(Cᵢ|x) < 1 − λ', 'max P(Cᵢ|x) > λ', 'P(C₁|x) = P(C₂|x) exactly', 'λ > 1'], a: 0 }
+] });
+</script>
+</body>
+</html>

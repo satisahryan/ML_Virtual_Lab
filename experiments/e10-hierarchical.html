@@ -1,0 +1,117 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>E10 · Hierarchical Clustering — ML Virtual Lab</title>
+<link rel="stylesheet" href="../assets/css/lab.css">
+</head>
+<body>
+<main id="lab"></main>
+<section class="notes">
+  <div class="note">
+    <h2>Theory</h2>
+    <p><b>Agglomerative clustering</b> starts with N singleton groups and repeatedly merges the two closest groups until one remains. The result is a <b>dendrogram</b>: the height of each merge is the distance between the two groups. How "distance between groups" is defined is the <b>linkage</b>:</p>
+    <ul>
+      <li><b>Single link</b>: d(Gᵢ, Gⱼ) = min ‖xʳ − xˢ‖ over pairs — finds elongated clusters, but suffers from <i>chaining</i>.</li>
+      <li><b>Complete link</b>: max ‖xʳ − xˢ‖ — compact, roughly spherical clusters.</li>
+      <li><b>Average link</b>: mean of all pairwise distances (UPGMA).</li>
+      <li><b>Ward</b>: merge the pair that least increases the total within-cluster squared error (here reported as √(2·ΔE)).</li>
+    </ul>
+    <p><b>Choosing the number of clusters</b>: cut the dendrogram where there is a large gap between successive merge heights, or use an elbow on the reconstruction error as in k-means. No k is needed in advance.</p>
+  </div>
+  <div class="note">
+    <h2>Procedure</h2>
+    <ol>
+      <li>Blobs, single linkage: read the dendrogram and cut at the largest gap. Repeat with complete and Ward.</li>
+      <li>Two moons: which linkage recovers the moons? Why does complete linkage cut across them?</li>
+      <li>Add "bridge" points between blobs: watch single linkage chain the clusters together.</li>
+      <li>Custom points: enter 1-D values as "x 0" lines and check the merge heights by hand (checkpoint).</li>
+    </ol>
+  </div>
+</section>
+<footer class="foot">Machine Learning Virtual Lab · Dept. of ETE, SIT Tumakuru</footer>
+<script src="../assets/js/ml.js"></script>
+<script src="../assets/js/plot.js"></script>
+<script src="../assets/js/ui.js"></script>
+<script src="../assets/js/gate.js"></script>
+<script>
+Gate.guard('e10');
+const L = Lab.init({
+  code: 'E10', title: 'Hierarchical (Agglomerative) Clustering & Dendrograms', unit: 'Unit 3', lectures: '26',
+  co: 'CO4', abl: 'Clustering',
+  intro: 'Merge the closest groups step by step under single, complete, average or Ward linkage, read the dendrogram, and cut it to choose the number of clusters.'
+});
+const V1 = Gate.pick('e10', 'v', [[1, 2, 4, 7, 11], [2, 3, 6, 10, 11], [1, 4, 5, 9, 15], [0, 2, 3, 8, 12], [3, 4, 7, 13, 14], [1, 3, 8, 9, 16]]);
+L.group('Data');
+const cD = L.select('ds', 'Dataset', [['blobs', 'Gaussian blobs'], ['moons', 'Two moons'], ['bridge', 'Blobs + bridge points'], ['custom', 'Custom points']], 'blobs');
+const cN = L.slider('N', 'Points', { min: 8, max: 80, step: 1, value: 30 });
+const cT = L.text('pts', 'Custom points (x y per line)', V1.map((v) => v + ' 0').join('\n'), 6);
+L.button('New random data', () => L.newData(), 'ghost');
+L.group('Linkage & cut');
+const cLk = L.radio('lk', 'Linkage', [['single', 'Single'], ['complete', 'Complete'], ['average', 'Average'], ['ward', 'Ward']], 'single');
+const cK = L.slider('k', 'Number of clusters (cut)', { min: 1, max: 10, step: 1, value: 3 });
+
+const pS = L.plot('Clusters at the chosen cut', { xlabel: 'x₁', ylabel: 'x₂', equal: true, legend: 'tr' });
+const pD = L.plot('Dendrogram', { xlabel: 'points (dendrogram order)', ylabel: 'merge height', legend: false });
+const tab = L.panel('Merge sequence', true);
+
+const dist = (a, b) => Math.hypot(a[0] - b[0], a[1] - b[1]);
+function agglo(X, link) {
+  let G = X.map((_, i) => ({ id: i, pts: [i], h: 0, kids: null }));
+  const merges = []; let next = X.length;
+  const gd = (A, B) => {
+    if (link === 'ward') { const m = (P) => [ML.mean(P.map((i) => X[i][0])), ML.mean(P.map((i) => X[i][1]))], a = m(A.pts), b = m(B.pts); return Math.sqrt(2 * A.pts.length * B.pts.length / (A.pts.length + B.pts.length)) * dist(a, b); }
+    let s = link === 'single' ? Infinity : link === 'complete' ? -Infinity : 0;
+    A.pts.forEach((i) => B.pts.forEach((j) => { const d = dist(X[i], X[j]); s = link === 'single' ? Math.min(s, d) : link === 'complete' ? Math.max(s, d) : s + d; }));
+    return link === 'average' ? s / (A.pts.length * B.pts.length) : s;
+  };
+  while (G.length > 1) {
+    let bi = 0, bj = 1, bd = Infinity;
+    for (let i = 0; i < G.length; i++) for (let j = i + 1; j < G.length; j++) { const d = gd(G[i], G[j]); if (d < bd - 1e-12) { bd = d; bi = i; bj = j; } }
+    const n = { id: next++, pts: G[bi].pts.concat(G[bj].pts), h: bd, kids: [G[bi], G[bj]] };
+    merges.push({ a: G[bi], b: G[bj], h: bd, size: n.pts.length });
+    G = G.filter((_, q) => q !== bi && q !== bj); G.push(n);
+  }
+  return { root: G[0], merges };
+}
+function cut(root, k, n) { let groups = [root]; while (groups.length < k) { groups.sort((a, b) => b.h - a.h); const g = groups.shift(); if (!g.kids) { groups.push(g); break; } groups.push(g.kids[0], g.kids[1]); } const lab = new Array(n).fill(0); groups.forEach((g, i) => g.pts.forEach((p) => (lab[p] = i))); return lab; }
+function data() {
+  if (cD.v === 'custom') return ML.parsePoints(cT.v, 2);
+  const r = L.rng(1);
+  if (cD.v === 'moons') return ML.dataset('moons', cN.v, 0.06, r).X;
+  const X = ML.dataset('blobs', cN.v, 0.55, r, { k: 3 }).X;
+  if (cD.v === 'bridge') for (let i = 0; i < 6; i++) { const t = (i + 0.5) / 6; X.push([3 * Math.cos(0.4) * (1 - t) + 3 * Math.cos(0.4 + 2.094) * t, 3 * Math.sin(0.4) * (1 - t) + 3 * Math.sin(0.4 + 2.094) * t]); }
+  return X;
+}
+L.onUpdate(() => {
+  L.show('pts', cD.v === 'custom'); L.show('N', cD.v !== 'custom');
+  const X = data(); if (X.length < 2) return;
+  const A = agglo(X, cLk.v), k = Math.min(cK.v, X.length), lab = cut(A.root, k, X.length);
+  pS.draw({ series: ML.scatterByClass(X, lab, { size: X.length < 15 ? 5 : 3.2, labels: Array.from({ length: k }, (_, i) => 'cluster ' + (i + 1)) }) });
+  // dendrogram layout
+  const order = []; (function walk(g) { if (!g.kids) order.push(g.id); else { walk(g.kids[0]); walk(g.kids[1]); } })(A.root);
+  const pos = {}; order.forEach((id, i) => (pos[id] = i));
+  const ser = []; const xy = (g) => { if (!g.kids) return [pos[g.id], 0]; const a = xy(g.kids[0]), b = xy(g.kids[1]); ser.push({ type: 'line', x: [a[0], a[0], b[0], b[0]], y: [a[1], g.h, g.h, b[1]], color: '#495057', width: 1.4 }); return [(a[0] + b[0]) / 2, g.h]; };
+  xy(A.root);
+  const hs = A.merges.map((m) => m.h), cutH = k > 1 && k <= hs.length ? (hs[hs.length - k] + hs[hs.length - k + 1]) / 2 : null;
+  if (cutH !== null) ser.push({ type: 'hline', y: cutH, color: '#c92a2a', dash: [5, 4], width: 1.2 });
+  pD.draw({ series: ser, xlim: [-1, X.length], ylim: [0, A.root.h * 1.08] });
+  const name = (g) => (g.kids ? 'G' + g.id : 'x' + (g.id + 1));
+  L.table(tab, ['Step', 'Merged', 'Height', 'New group size'], A.merges.slice(-12).map((m, i, arr) => [A.merges.length - arr.length + i + 1, name(m.a) + ' + ' + name(m.b), m.h.toFixed(4), m.size]));
+  const gaps = hs.slice(1).map((h, i) => h - hs[i]), gi = gaps.indexOf(Math.max(...gaps));
+  L.metrics([{ label: 'Final merge height', value: A.root.h.toFixed(4) }, { label: 'Largest gap suggests', value: (hs.length - gi) + ' clusters' }, { label: 'Linkage', value: cLk.v }]);
+});
+
+const XP = V1.map((v) => [v, 0]);
+const pv = (v, u) => `<span class="pv">${v}${u ? ' ' + u : ''}</span>`;
+Gate.checkpoint({ id: 'e10', tasks: [
+  { html: `Cluster the 1-D points ${pv(V1.join(', '))} agglomeratively with <b>single</b> linkage. At what height does the final merge happen?`, answer: agglo(XP, 'single').root.h, abs: 0.01, unit: '' },
+  { html: `With <b>complete</b> linkage, at what height does the final merge happen?`, answer: agglo(XP, 'complete').root.h, abs: 0.01, unit: '' },
+  { html: `With <b>average</b> linkage, at what height does the final merge happen?`, answer: agglo(XP, 'average').root.h, abs: 0.01, unit: '' }
+], mcq: [
+  { q: 'Single-link clustering tends to…', opts: ['produce compact spherical clusters', '"chain" clusters together through intermediate points', 'need k in advance', 'ignore distances'], a: 1 },
+  { q: 'A good place to cut a dendrogram is…', opts: ['always at half the maximum height', 'where there is a large gap between successive merge heights', 'at the lowest merge', 'between every pair of points'], a: 1 }
+] });
+</script>
+</body>
+</html>

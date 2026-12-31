@@ -1,0 +1,101 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>E9 · EM for Gaussian Mixtures — ML Virtual Lab</title>
+<link rel="stylesheet" href="../assets/css/lab.css">
+</head>
+<body>
+<main id="lab"></main>
+<section class="notes">
+  <div class="note">
+    <h2>Theory</h2>
+    <p>A <b>mixture density</b> p(x) = Σᵢ πᵢ p(x|Gᵢ) explains data that come from k unlabelled groups Gᵢ. With Gaussian components the log likelihood has no closed-form maximum, so we use <b>Expectation–Maximisation</b>, introducing the unknown memberships as hidden variables:</p>
+    <p><b>E-step</b> — responsibilities (soft labels):</p>
+    <span class="eq">hᵢᵗ = πᵢ 𝒩(xᵗ; mᵢ, sᵢ²) / Σⱼ πⱼ 𝒩(xᵗ; mⱼ, sⱼ²)</span>
+    <p><b>M-step</b> — weighted ML estimates:</p>
+    <span class="eq">πᵢ = Σₜ hᵢᵗ / N,   mᵢ = Σₜ hᵢᵗ xᵗ / Σₜ hᵢᵗ,   sᵢ² = Σₜ hᵢᵗ (xᵗ − mᵢ)² / Σₜ hᵢᵗ</span>
+    <p>Each iteration never decreases the log likelihood ℒ = Σₜ log Σᵢ πᵢ𝒩(xᵗ; mᵢ, sᵢ²); EM converges to a local maximum. Initialising with k-means is common. A d-dimensional mixture with full covariances has k·d + k·d(d+1)/2 + (k − 1) free parameters. If hᵢᵗ is forced to 0/1 and variances are equal, EM becomes k-means. After clustering, the groups can be used for <b>supervised learning</b> (e.g. one local model per cluster).</p>
+  </div>
+  <div class="note">
+    <h2>Procedure</h2>
+    <ol>
+      <li>Default: data from 3 components, model k = 3. Step through iterations: watch the components move and ℒ rise.</li>
+      <li>Use a bad initialisation (all means close together) and see EM escape — or get stuck.</li>
+      <li>Fit k = 2 and k = 4 to the same data and compare the final ℒ. Why can ℒ not be used alone to choose k?</li>
+      <li>Read the responsibility curves: where is a point "shared" between two components?</li>
+    </ol>
+  </div>
+</section>
+<footer class="foot">Machine Learning Virtual Lab · Dept. of ETE, SIT Tumakuru</footer>
+<script src="../assets/js/ml.js"></script>
+<script src="../assets/js/plot.js"></script>
+<script src="../assets/js/ui.js"></script>
+<script src="../assets/js/gate.js"></script>
+<script>
+Gate.guard('e09');
+const L = Lab.init({
+  code: 'E9', title: 'Expectation–Maximisation for Gaussian Mixture Models', unit: 'Unit 3', lectures: '24–25',
+  co: 'CO4', abl: 'Clustering',
+  intro: 'Fit a mixture of Gaussians to unlabelled 1-D data with EM. Step through the E- and M-steps, watch the soft responsibilities and the rising log likelihood, and compare different numbers of components.'
+});
+L.group('True data');
+const cKt = L.slider('kt', 'True components', { min: 1, max: 4, step: 1, value: 3 });
+const cSep = L.slider('sep', 'Separation of components', { min: 0.5, max: 5, step: 0.1, value: 3, fmt: (v) => v.toFixed(1) });
+const cN = L.slider('N', 'Points N', { min: 30, max: 2000, step: 10, value: 500 });
+L.button('New random data', () => L.newData(), 'ghost');
+L.group('Model');
+const cK = L.slider('k', 'Model components k', { min: 1, max: 5, step: 1, value: 3 });
+const cIn = L.radio('init', 'Initial means', [['spread', 'Spread over data'], ['close', 'All close together'], ['rand', 'Random points']], 'spread');
+const cIt = L.slider('it', 'Show iteration', { min: 0, max: 100, step: 1, value: 100 });
+
+const pM = L.plot('Histogram and fitted mixture', { xlabel: 'x', ylabel: 'density', legend: 'tr' });
+const pR = L.plot('Responsibilities hᵢ(x)', { xlabel: 'x', ylabel: 'h', legend: 'tr' });
+const pLL = L.plot('Log likelihood vs iteration', { xlabel: 'iteration', ylabel: 'ℒ', legend: false });
+const tab = L.panel('Parameters at the shown iteration');
+
+const TRUE = (kt, sep) => Array.from({ length: kt }, (_, i) => ({ m: (i - (kt - 1) / 2) * sep, s: 0.6 + 0.25 * i, p: [0.5, 0.3, 0.2, 0.15][i] })).map((c, _, a) => Object.assign(c, { p: c.p / ML.sum(a.map((q) => q.p)) }));
+function sample(n, comps, rng) { const X = []; for (let t = 0; t < n; t++) { let u = rng.uniform(), i = 0; while (i < comps.length - 1 && u > comps[i].p) { u -= comps[i].p; i++; } X.push(comps[i].m + comps[i].s * rng.normal()); } return X; }
+function em(X, comps, iters) {
+  let C = comps.map((c) => Object.assign({}, c)); const hist = [C.map((c) => Object.assign({}, c))], LL = [];
+  const ll = (C) => ML.sum(X.map((x) => Math.log(ML.sum(C.map((c) => c.p * ML.normPdf(x, c.m, c.s))) + 1e-300)));
+  LL.push(ll(C));
+  for (let it = 0; it < iters; it++) {
+    const H = X.map((x) => { const v = C.map((c) => c.p * ML.normPdf(x, c.m, c.s)), s = ML.sum(v) || 1e-300; return v.map((q) => q / s); });
+    C = C.map((c, i) => { const ni = ML.sum(H.map((h) => h[i])) + 1e-12, m = ML.sum(X.map((x, t) => H[t][i] * x)) / ni, v = ML.sum(X.map((x, t) => H[t][i] * (x - m) * (x - m))) / ni; return { p: ni / X.length, m, s: Math.sqrt(Math.max(v, 1e-4)) }; });
+    hist.push(C.map((c) => Object.assign({}, c))); LL.push(ll(C));
+    if (Math.abs(LL[LL.length - 1] - LL[LL.length - 2]) < 1e-9) break;
+  }
+  return { hist, LL };
+}
+L.onUpdate(() => {
+  const tr = TRUE(cKt.v, cSep.v), X = sample(cN.v, tr, L.rng(1)), k = cK.v, lo = Math.min(...X), hi = Math.max(...X), sd = Math.sqrt(ML.variance(X));
+  const r = L.rng(3), init = Array.from({ length: k }, (_, i) => ({ p: 1 / k, s: sd, m: cIn.v === 'spread' ? lo + (hi - lo) * (i + 0.5) / k : cIn.v === 'close' ? ML.mean(X) + 0.05 * (i - (k - 1) / 2) : X[r.int(X.length)] }));
+  const run = em(X, init, 100), it = Math.min(cIt.v, run.hist.length - 1), C = run.hist[it];
+  const nb = 50, w = (hi - lo) / nb, hcnt = new Array(nb).fill(0); X.forEach((x) => hcnt[Math.min(nb - 1, Math.floor((x - lo) / w))]++);
+  const xs = ML.linspace(lo - 1, hi + 1, 500);
+  const ser = [{ type: 'bar', x: hcnt.map((_, i) => lo + (i + 0.5) * w), y: hcnt.map((c) => c / (X.length * w)), color: '#dee2e6', barWidth: 1, label: 'data' }];
+  C.forEach((c, i) => ser.push({ type: 'line', x: xs, y: xs.map((x) => c.p * ML.normPdf(x, c.m, c.s)), color: ML.CLS[i], width: 1.5, dash: [4, 3], label: 'π' + (i + 1) + '𝒩(m' + (i + 1) + ', s' + (i + 1) + '²)' }));
+  ser.push({ type: 'line', x: xs, y: xs.map((x) => ML.sum(C.map((c) => c.p * ML.normPdf(x, c.m, c.s)))), color: '#212529', width: 2.2, label: 'mixture p(x)' });
+  pM.draw({ series: ser, xlim: [lo - 1, hi + 1] });
+  pR.draw({ series: C.map((c, i) => ({ type: 'line', x: xs, y: xs.map((x) => { const v = C.map((q) => q.p * ML.normPdf(x, q.m, q.s)); return v[i] / (ML.sum(v) || 1); }), color: ML.CLS[i], width: 2, label: 'h' + (i + 1) })), xlim: [lo - 1, hi + 1], ylim: [0, 1.05] });
+  pLL.draw({ series: [{ type: 'line', x: run.LL.map((_, i) => i), y: run.LL, color: '#7048e8', width: 2, markers: 2 }, { type: 'vline', x: it, color: '#e8590c', dash: [3, 3], width: 1 }] });
+  L.table(tab, ['Component', 'πᵢ', 'mᵢ', 'sᵢ'], C.map((c, i) => [`<span style="color:${ML.CLS[i]}">${i + 1}</span>`, c.p.toFixed(4), c.m.toFixed(4), c.s.toFixed(4)]).concat(tr.map((c, i) => ['true ' + (i + 1), c.p.toFixed(3), c.m.toFixed(3), c.s.toFixed(3)])));
+  L.metrics([{ label: 'Iterations to converge', value: run.hist.length - 1 }, { label: 'ℒ at shown iteration', value: run.LL[it].toFixed(2) }, { label: 'Final ℒ', value: run.LL[run.LL.length - 1].toFixed(2) }, { label: 'Free parameters (1-D)', value: 3 * k - 1 }]);
+});
+
+const P = { p1: Gate.pick('e09', 'p1', [0.3, 0.4, 0.5, 0.6]), m1: Gate.pick('e09', 'm1', [0, 1, 2]), s1: Gate.pick('e09', 's1', [1, 1.5]), m2: Gate.pick('e09', 'm2', [4, 5, 6]), s2: Gate.pick('e09', 's2', [1, 2]), x: Gate.pick('e09', 'x', [2.5, 3, 3.5]),
+  xs: Gate.pick('e09', 'xs', [[1, 2, 4, 6], [2, 3, 5, 9], [0, 2, 3, 7], [1, 4, 5, 8]]), hs: Gate.pick('e09', 'hs', [[0.9, 0.8, 0.3, 0.1], [0.95, 0.7, 0.4, 0.05], [0.8, 0.6, 0.5, 0.2]]), K: Gate.pick('e09', 'K', [2, 3, 4, 5]) };
+const pv = (v, u) => `<span class="pv">${v}${u ? ' ' + u : ''}</span>`;
+const a1 = P.p1 * ML.normPdf(P.x, P.m1, P.s1), a2 = (1 - P.p1) * ML.normPdf(P.x, P.m2, P.s2);
+Gate.checkpoint({ id: 'e09', tasks: [
+  { html: `Two 1-D components: π₁ = ${pv(P.p1)}, 𝒩(${pv(P.m1)}, ${pv(P.s1 + '²')}) and π₂ = ${pv((1 - P.p1).toFixed(1))}, 𝒩(${pv(P.m2)}, ${pv(P.s2 + '²')}). What is the responsibility h₁ of component 1 for the point x = ${pv(P.x)}?`, answer: a1 / (a1 + a2), abs: 0.005, unit: '' },
+  { html: `M-step: points x = ${pv(P.xs.join(', '))} have responsibilities h₁ = ${pv(P.hs.join(', '))} for component 1. What is the updated mean m₁?`, answer: ML.sum(P.xs.map((x, i) => x * P.hs[i])) / ML.sum(P.hs), abs: 0.005, unit: '' },
+  { html: `How many free parameters does a mixture of k = ${pv(P.K)} full-covariance Gaussians in d = 2 dimensions have (means, covariances and mixing proportions)?`, answer: P.K * 2 + P.K * 3 + P.K - 1, abs: 0, unit: '' }
+], mcq: [
+  { q: 'Compared with k-means, the E-step of EM…', opts: ['assigns each point to exactly one cluster', 'gives each point a soft membership hᵢᵗ in every component', 'ignores the mixing proportions', 'needs labelled data'], a: 1 },
+  { q: 'During EM the log likelihood…', opts: ['never decreases from one iteration to the next', 'always reaches the global maximum', 'oscillates', 'decreases'], a: 0 }
+] });
+</script>
+</body>
+</html>

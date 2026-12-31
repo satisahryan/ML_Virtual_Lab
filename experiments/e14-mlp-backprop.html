@@ -1,0 +1,115 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>E14 · Multilayer Perceptron & Backpropagation — ML Virtual Lab</title>
+<link rel="stylesheet" href="../assets/css/lab.css">
+</head>
+<body>
+<main id="lab"></main>
+<section class="notes">
+  <div class="note">
+    <h2>Theory</h2>
+    <p>A multilayer perceptron with one hidden layer of H units computes</p>
+    <span class="eq">z<sub>h</sub> = φ(w<sub>h</sub>ᵀx + w<sub>h0</sub>),   y = σ(Σ<sub>h</sub> v<sub>h</sub> z<sub>h</sub> + v₀)   (classification)  or  y = Σ v<sub>h</sub>z<sub>h</sub> + v₀ (regression)</span>
+    <p>with a nonlinear activation φ (sigmoid, tanh, ReLU). The hidden units create new features in which the problem becomes linearly separable — this is how XOR is solved. With enough hidden units an MLP can approximate any continuous function.</p>
+    <p><b>Backpropagation</b> applies the chain rule to the error E. For one output and E = ½(r − y)² with a sigmoid output:</p>
+    <span class="eq">∂E/∂v<sub>h</sub> = −(r − y) y(1 − y) z<sub>h</sub>,   ∂E/∂w<sub>hj</sub> = −(r − y) y(1 − y) v<sub>h</sub> φ′(·) x<sub>j</sub></span>
+    <p>(with cross-entropy loss the factor y(1 − y) cancels, giving −(r − y)z<sub>h</sub>). Weights move against the gradient: Δw = −η ∂E/∂w. A network with d inputs, H hidden and K outputs has (d + 1)H + (H + 1)K weights. Too many hidden units or epochs over-fit; early stopping on a validation set and weight decay help.</p>
+  </div>
+  <div class="note">
+    <h2>Procedure</h2>
+    <ol>
+      <li>XOR with H = 2, tanh: train for 0, 50, 500, 3000 epochs and watch the boundary form. Show the hidden-unit lines: each hidden unit draws one line.</li>
+      <li>Circles needs ≥ 3 hidden units; spirals need many more. Find the smallest H that works for each.</li>
+      <li>Change η: too small learns slowly, too large oscillates. Compare training and test loss.</li>
+      <li>Regression: fit sin(2πx) with H = 1, 3, 10 hidden units; note how each hidden unit contributes one "bump".</li>
+    </ol>
+  </div>
+</section>
+<footer class="foot">Machine Learning Virtual Lab · Dept. of ETE, SIT Tumakuru</footer>
+<script src="../assets/js/ml.js"></script>
+<script src="../assets/js/plot.js"></script>
+<script src="../assets/js/ui.js"></script>
+<script src="../assets/js/gate.js"></script>
+<script>
+Gate.guard('e14');
+const L = Lab.init({
+  code: 'E14', title: 'Multilayer Perceptron & the Backpropagation Algorithm', unit: 'Unit 5', lectures: '39–42',
+  co: 'CO5', abl: 'Neural networks',
+  intro: 'Train a one-hidden-layer neural network by backpropagation (full-batch gradient descent) on XOR, circles, moons and spirals, or on a nonlinear regression problem. Watch the decision boundary, the hidden units and the loss curves.'
+});
+L.group('Task');
+const cDs = L.select('ds', 'Dataset', [['xor', 'XOR (classification)'], ['circles', 'Circles'], ['moons', 'Two moons'], ['spiral', 'Spirals'], ['reg', 'Regression: sin(2πx)']], 'xor');
+const cN = L.slider('N', 'Points', { min: 20, max: 400, step: 10, value: 200 });
+const cNs = L.slider('ns', 'Noise', { min: 0, max: 0.5, step: 0.01, value: 0.1, fmt: (v) => v.toFixed(2) });
+L.button('New random data / weights', () => L.newData(), 'ghost');
+L.group('Network');
+const cH = L.slider('H', 'Hidden units H', { min: 1, max: 32, step: 1, value: 4 });
+const cAct = L.radio('act', 'Hidden activation', [['tanh', 'tanh'], ['sig', 'sigmoid'], ['relu', 'ReLU']], 'tanh');
+const cEta = L.slider('eta', 'Learning rate η (log₁₀)', { min: -3, max: 0.5, step: 0.1, value: -0.5, fmt: (v) => Math.pow(10, v).toFixed(3) });
+const cEp = L.slider('ep', 'Epochs', { min: 0, max: 4000, step: 50, value: 1500 });
+const cHl = L.check('hl', 'Show hidden-unit lines', true);
+
+const pR = L.plot('Network output / decision regions', { xlabel: 'x₁', ylabel: 'x₂', equal: true, legend: 'tr' });
+const pL = L.plot('Loss vs epoch', { xlabel: 'epoch', ylabel: 'loss', logy: true, legend: 'tr' });
+const tab = L.panel('Network summary', true);
+
+const ACT = { tanh: [(a) => Math.tanh(a), (z) => 1 - z * z], sig: [(a) => ML.sigmoid(a), (z) => z * (1 - z)], relu: [(a) => (a > 0 ? a : 0), (z) => (z > 0 ? 1 : 0)] };
+function makeData(rng) {
+  if (cDs.v === 'reg') { const X = [], y = []; for (let i = 0; i < cN.v; i++) { const x = rng.uniform(); X.push([x]); y.push(Math.sin(2 * Math.PI * x) + cNs.v * rng.normal()); } return { X, y, reg: true }; }
+  const d = ML.dataset(cDs.v, cN.v, cDs.v === 'xor' ? cNs.v * 1.5 : cNs.v, rng); return { X: d.X, y: d.y, reg: false };
+}
+function train(Xtr, ytr, Xte, yte, H, act, eta, epochs, reg, rng) {
+  const d = Xtr[0].length, W = [], v = [];
+  for (let h = 0; h < H; h++) { W.push([0]); for (let j = 0; j < d; j++) W[h].push(rng.normal() * (reg ? 3 : 1)); W[h][0] = rng.normal() * (reg ? 3 : 0.5); }
+  for (let h = 0; h <= H; h++) v.push(rng.normal() * 0.5);
+  const [f, df] = ACT[act];
+  const fwd = (x) => { const z = W.map((w) => { let a = w[0]; for (let j = 0; j < d; j++) a += w[j + 1] * x[j]; return f(a); }); let o = v[0]; for (let h = 0; h < H; h++) o += v[h + 1] * z[h]; return { z, y: reg ? o : ML.sigmoid(o) }; };
+  const loss = (X, Y) => ML.mean(X.map((x, t) => { const y = fwd(x).y; return reg ? 0.5 * (Y[t] - y) ** 2 : -(Y[t] * Math.log(y + 1e-12) + (1 - Y[t]) * Math.log(1 - y + 1e-12)); }));
+  const ltr = [], lte = [], every = Math.max(1, Math.floor(epochs / 150));
+  for (let e = 0; e <= epochs; e++) {
+    if (e % every === 0 || e === epochs) { ltr.push([e, loss(Xtr, ytr)]); lte.push([e, loss(Xte, yte)]); }
+    if (e === epochs) break;
+    const gW = W.map((w) => w.map(() => 0)), gv = v.map(() => 0);
+    Xtr.forEach((x, t) => { const { z, y } = fwd(x), delta = y - ytr[t]; gv[0] += delta; for (let h = 0; h < H; h++) { gv[h + 1] += delta * z[h]; const dh = delta * v[h + 1] * df(z[h]); gW[h][0] += dh; for (let j = 0; j < d; j++) gW[h][j + 1] += dh * x[j]; } });
+    const n = Xtr.length; for (let h = 0; h < H; h++) for (let j = 0; j <= d; j++) W[h][j] -= eta * gW[h][j] / n; for (let h = 0; h <= H; h++) v[h] -= eta * gv[h] / n;
+  }
+  return { W, v, fwd, ltr, lte };
+}
+L.onHeavy(() => {
+  const rng = ML.RNG(Gate.seed('e14') + L.seed + cDs.v.length), d = makeData(rng), s = ML.split(d.X, d.y, 0.7, rng), H = cH.v, eta = Math.pow(10, cEta.v);
+  const net = train(s.Xtr, s.ytr, s.Xte, s.yte, H, cAct.v, eta, cEp.v, d.reg, ML.RNG(Gate.seed('e14', 'w') + L.seed));
+  if (d.reg) {
+    const xs = ML.linspace(0, 1, 300), ser = [{ type: 'line', x: xs, y: xs.map((x) => Math.sin(2 * Math.PI * x)), color: '#868e96', dash: [5, 4], width: 1.4, label: 'true' }, { type: 'scatter', x: s.Xtr.map((x) => x[0]), y: s.ytr, color: '#1f6feb', size: 3, label: 'training' }];
+    if (cHl.v) net.W.forEach((w, h) => ser.push({ type: 'line', x: xs, y: xs.map((x) => net.v[h + 1] * net.fwd([x]).z[h]), color: ML.CLS[(h % 6) + 2], width: 1, dash: [2, 2] }));
+    ser.push({ type: 'line', x: xs, y: xs.map((x) => net.fwd([x]).y), color: '#e8590c', width: 2.4, label: 'network y(x)' });
+    pR.draw({ opts: { xlabel: 'x', ylabel: 'r', equal: false }, series: ser, xlim: [0, 1], ylim: [-2, 2] });
+  } else {
+    const b = ML.bounds(d.X, 0.5), ser = [ML.regions((a, c) => { const y = net.fwd([a, c]).y; return [1 - y, y]; }, b.x, b.y, 110, 90, 2)].concat(ML.scatterByClass(s.Xtr, s.ytr, { size: 3 }));
+    if (cHl.v) net.W.forEach((w, h) => { if (Math.abs(w[2]) > 1e-6) ser.push({ type: 'line', x: b.x, y: b.x.map((x) => -(w[0] + w[1] * x) / w[2]), color: '#495057', width: 1, dash: [3, 3] }); });
+    pR.draw({ opts: { xlabel: 'x₁', ylabel: 'x₂', equal: true }, series: ser, xlim: b.x, ylim: b.y });
+  }
+  pL.draw({ series: [{ type: 'line', x: net.ltr.map((p) => p[0]), y: net.ltr.map((p) => Math.max(p[1], 1e-6)), color: '#1f6feb', width: 2, label: 'training' }, { type: 'line', x: net.lte.map((p) => p[0]), y: net.lte.map((p) => Math.max(p[1], 1e-6)), color: '#e8590c', width: 2, label: 'test' }] });
+  const acc = (X, Y) => (d.reg ? NaN : 100 * ML.accuracy(X.map((x) => (net.fwd(x).y > 0.5 ? 1 : 0)), Y)), nW = (d.X[0].length + 1) * H + (H + 1);
+  L.table(tab, ['', 'value'], [['architecture', d.X[0].length + ' – ' + H + ' – 1'], ['weights (d+1)H + (H+1)K', nW], ['hidden activation', cAct.v], ['output', d.reg ? 'linear, loss ½(r − y)²' : 'sigmoid, cross-entropy loss']]);
+  L.metrics(d.reg ? [{ label: 'Training loss', value: net.ltr[net.ltr.length - 1][1].toFixed(4) }, { label: 'Test loss', value: net.lte[net.lte.length - 1][1].toFixed(4) }, { label: 'Weights', value: nW }]
+    : [{ label: 'Training accuracy', value: acc(s.Xtr, s.ytr).toFixed(1), unit: '%' }, { label: 'Test accuracy', value: acc(s.Xte, s.yte).toFixed(1), unit: '%', ok: acc(s.Xte, s.yte) > 90 }, { label: 'Final training loss', value: net.ltr[net.ltr.length - 1][1].toFixed(4) }, { label: 'Weights', value: nW }]);
+});
+L.onUpdate(() => { L.show('ns', true); });
+
+const P = { x: Gate.pick('e14', 'x', [[1, 0], [0, 1], [1, 1], [0.5, 1]]), w1: Gate.pick('e14', 'w1', [[0.5, 1, -1], [-0.5, 2, 1], [0, 1, 1]]), w2: Gate.pick('e14', 'w2', [[1, -1, 0.5], [-1, 1, 2], [0.5, -2, 1]]), v: Gate.pick('e14', 'v', [[0.2, 1, -1], [-0.5, 2, 1], [0, 1.5, -0.5]]), r: Gate.pick('e14', 'r', [0, 1]),
+  d: Gate.pick('e14', 'd', [2, 4, 8, 10]), H: Gate.pick('e14', 'H', [3, 5, 10, 16]), K: Gate.pick('e14', 'K', [1, 2, 3]) };
+const z1 = ML.sigmoid(P.w1[0] + P.w1[1] * P.x[0] + P.w1[2] * P.x[1]), z2 = ML.sigmoid(P.w2[0] + P.w2[1] * P.x[0] + P.w2[2] * P.x[1]), yP = ML.sigmoid(P.v[0] + P.v[1] * z1 + P.v[2] * z2);
+const pv = (v, u) => `<span class="pv">${v}${u ? ' ' + u : ''}</span>`;
+Gate.checkpoint({ id: 'e14', tasks: [
+  { html: `A 2–2–1 network, all units sigmoid. Hidden unit 1: (w₁₀, w₁₁, w₁₂) = ${pv('(' + P.w1.join(', ') + ')')}; hidden unit 2: (w₂₀, w₂₁, w₂₂) = ${pv('(' + P.w2.join(', ') + ')')}; output: (v₀, v₁, v₂) = ${pv('(' + P.v.join(', ') + ')')}. What is the output y for x = ${pv('(' + P.x.join(', ') + ')')}?`, answer: yP, abs: 0.002, unit: '' },
+  { html: `With target r = ${pv(P.r)} and error E = ½(r − y)², what is ∂E/∂v₁ = −(r − y) y (1 − y) z₁ for this example?`, answer: -(P.r - yP) * yP * (1 - yP) * z1, abs: 0.002, unit: '' },
+  { html: `How many weights (including biases) does an MLP with d = ${pv(P.d)} inputs, H = ${pv(P.H)} hidden units and K = ${pv(P.K)} outputs have?`, answer: (P.d + 1) * P.H + (P.H + 1) * P.K, abs: 0, unit: '' }
+], mcq: [
+  { q: 'Why can a one-hidden-layer MLP solve XOR while a perceptron cannot?', opts: ['It uses a larger learning rate', 'The hidden units map the inputs into a space where the classes are linearly separable', 'It has no bias', 'It uses the step function'], a: 1 },
+  { q: 'If the training loss keeps falling but the test loss starts rising, you should…', opts: ['train longer', 'stop early / reduce H or add weight decay — the network is over-fitting', 'increase H further', 'use a step activation'], a: 1 }
+] });
+</script>
+</body>
+</html>

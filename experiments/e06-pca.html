@@ -1,0 +1,122 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>E6 · Principal Components Analysis — ML Virtual Lab</title>
+<link rel="stylesheet" href="../assets/css/lab.css">
+</head>
+<body>
+<main id="lab"></main>
+<section class="notes">
+  <div class="note">
+    <h2>Theory</h2>
+    <p>PCA finds the directions of maximum variance. Project x onto a unit vector w: the variance of z = wᵀx is wᵀΣw. Maximising it subject to ‖w‖ = 1 (Lagrange multiplier α) gives</p>
+    <span class="eq">Σ w = α w</span>
+    <p>so the principal components are the eigenvectors of the covariance matrix, ordered by eigenvalue λ₁ ≥ λ₂ ≥ … ≥ λ<sub>d</sub>; the variance along wᵢ is λᵢ. Keeping k components, z = Wᵀ(x − m), and the <b>proportion of variance</b> explained is</p>
+    <span class="eq">PoV(k) = (λ₁ + … + λ<sub>k</sub>) / (λ₁ + … + λ<sub>d</sub>)</span>
+    <p>k is chosen where PoV exceeds e.g. 0.9, or at the elbow of the scree plot. The reconstruction x̂ = Wz + m has mean squared error equal to the sum of the discarded eigenvalues. Here the sample covariance uses the divisor N − 1 (state which divisor you use in exams; the eigenvectors are the same).</p>
+    <p><b>Subset selection</b> (forward/backward) instead keeps original features, testing each addition/removal on a validation set — PCA creates new features that mix the originals.</p>
+  </div>
+  <div class="note">
+    <h2>Procedure</h2>
+    <ol>
+      <li>Select "3-point example" (the CO3 sample question: x = 2, 3, 7; y = 11, 14, 26). Read S, its eigenvalues and the first PC. Check by hand.</li>
+      <li>Correlated 2-D Gaussian: rotate the data and change the two standard deviations; watch w₁ follow the long axis.</li>
+      <li>Toggle "Standardise features": why do the PCs change when one feature has a much larger scale?</li>
+      <li>5-D data: read the scree plot and the PoV; how many components give ≥ 90 %? Compare the reconstruction error with the discarded eigenvalues.</li>
+    </ol>
+  </div>
+</section>
+<footer class="foot">Machine Learning Virtual Lab · Dept. of ETE, SIT Tumakuru</footer>
+<script src="../assets/js/ml.js"></script>
+<script src="../assets/js/plot.js"></script>
+<script src="../assets/js/ui.js"></script>
+<script src="../assets/js/gate.js"></script>
+<script>
+Gate.guard('e06');
+const L = Lab.init({
+  code: 'E6', title: 'Principal Components Analysis — Eigenvectors, Proportion of Variance, Reconstruction', unit: 'Unit 3', lectures: '19–20',
+  co: 'CO3', abl: 'Dimensionality reduction',
+  intro: 'Compute the covariance matrix, its eigenvalues and eigenvectors, project the data on the principal components, choose the number of components from the proportion of variance, and reconstruct.'
+});
+const PT = Gate.pick('e06', 'pts', [[[2, 11], [3, 14], [7, 26]], [[1, 4], [3, 9], [6, 15]], [[2, 5], [4, 6], [9, 14]], [[1, 10], [4, 13], [8, 25]], [[3, 7], [5, 12], [10, 19]], [[2, 3], [6, 11], [7, 16]]]);
+L.group('Data');
+const cD = L.select('ds', 'Dataset', [['three', '3-point example'], ['custom', 'Custom points'], ['g2', 'Correlated 2-D Gaussian'], ['g5', '5-D data (latent dims)']], 'g2');
+const cT = L.text('pts', 'Points (x y per line)', PT.map((p) => p.join(' ')).join('\n'), 5);
+const cN = L.slider('N', 'Number of points N', { min: 10, max: 500, step: 10, value: 200 });
+const cA = L.slider('ang', 'Rotation of the main axis', { min: 0, max: 180, step: 1, value: 35, unit: '°' });
+const cS1 = L.slider('s1', 'Std. dev. along main axis', { min: 0.2, max: 4, step: 0.1, value: 2.5, fmt: (v) => v.toFixed(1) });
+const cS2 = L.slider('s2', 'Std. dev. across', { min: 0.1, max: 4, step: 0.1, value: 0.7, fmt: (v) => v.toFixed(1) });
+const cSc = L.slider('scale', 'Scale factor on x₁ (units change)', { min: 0.1, max: 10, step: 0.1, value: 1, fmt: (v) => v.toFixed(1) });
+const cStd = L.check('std', 'Standardise features (correlation-matrix PCA)', false);
+L.group('5-D data');
+const cK = L.slider('k', 'Components kept k', { min: 1, max: 5, step: 1, value: 2 });
+L.button('New random data', () => L.newData(), 'ghost');
+
+const p2 = L.plot('Data with principal axes (lengths ∝ √λ)', { xlabel: 'x₁', ylabel: 'x₂', equal: true, legend: 'tr' });
+const pz = L.plot('Projection on PC1 (z₁) and reconstruction', { xlabel: 'x₁', ylabel: 'x₂', equal: true, legend: 'tr' });
+const pS = L.plot('Scree plot and proportion of variance', { xlabel: 'component', ylabel: 'eigenvalue / PoV', legend: 'tr' });
+const tab = L.panel('Covariance, eigenvalues and eigenvectors', true);
+
+function getXY() {
+  const ds = cD.v, rng = L.rng(1);
+  if (ds === 'three') return PT.map((p) => p.slice());
+  if (ds === 'custom') return ML.parsePoints(cT.v, 2);
+  const a = cA.v * Math.PI / 180, X = [];
+  for (let i = 0; i < cN.v; i++) { const u = cS1.v * rng.normal(), v = cS2.v * rng.normal(); X.push([(u * Math.cos(a) - v * Math.sin(a)) * cSc.v + 1, u * Math.sin(a) + v * Math.cos(a) + 0.5]); }
+  return X;
+}
+function five(n, rng) { // 2 latent factors + small noise in 5-D
+  const A = [[2.0, 0.3], [1.6, -0.8], [0.4, 1.8], [-1.0, 1.1], [0.7, 0.5]], X = [];
+  for (let i = 0; i < n; i++) { const f = [rng.normal(), rng.normal()]; X.push(A.map((r) => r[0] * f[0] + r[1] * f[1] + 0.35 * rng.normal())); }
+  return X;
+}
+function standardise(X) { const c = ML.covMatrix(X, 1), sd = c.cov.map((r, i) => Math.sqrt(r[i]) || 1); return X.map((x) => x.map((v, j) => (v - c.mean[j]) / sd[j])); }
+const angle = (v) => { let a = Math.atan2(v[1], v[0]) * 180 / Math.PI; a = ((a % 180) + 180) % 180; return a; };
+L.onUpdate(() => {
+  const ds = cD.v; L.show('pts', ds === 'custom'); ['N', 'ang', 's1', 's2', 'scale'].forEach((k) => L.show(k, ds === 'g2')); L.show('k', ds === 'g5'); L.show('std', ds !== 'g5');
+  if (ds === 'g5') {
+    const X = five(cN.v, L.rng(2)), c = ML.covMatrix(X, 1), e = ML.eigSym(c.cov), tot = ML.sum(e.values), k = cK.v;
+    const cum = e.values.map((_, i) => ML.sum(e.values.slice(0, i + 1)) / tot);
+    pS.draw({ series: [{ type: 'bar', labels: ['PC1', 'PC2', 'PC3', 'PC4', 'PC5'], y: e.values, colors: e.values.map((_, i) => (i < k ? '#1f6feb' : '#adb5bd')), valueLabels: e.values.map((v) => v.toFixed(2)) }], ylim: [0, e.values[0] * 1.15] });
+    const W = e.vectors.slice(0, k), rec = ML.mean(X.map((x) => { const d = x.map((v, j) => v - c.mean[j]), z = W.map((w) => ML.sum(w.map((wj, j) => wj * d[j]))), xh = d.map((_, j) => ML.sum(W.map((w, q) => w[j] * z[q]))); return ML.sum(d.map((v, j) => (v - xh[j]) * (v - xh[j]))); })) * X.length / (X.length - 1);
+    const Z = X.map((x) => { const d = x.map((v, j) => v - c.mean[j]); return [ML.sum(e.vectors[0].map((w, j) => w * d[j])), ML.sum(e.vectors[1].map((w, j) => w * d[j]))]; });
+    p2.draw({ opts: { xlabel: 'z₁ (PC1)', ylabel: 'z₂ (PC2)' }, series: [{ type: 'scatter', x: Z.map((z) => z[0]), y: Z.map((z) => z[1]), color: '#1f6feb', size: 2.5, label: '5-D data projected on PC1, PC2' }] });
+    pz.draw({ opts: { xlabel: 'k', ylabel: 'PoV' }, series: [{ type: 'line', x: [1, 2, 3, 4, 5], y: cum, color: '#7048e8', width: 2, markers: 4, label: 'cumulative PoV' }, { type: 'hline', y: 0.9, color: '#c92a2a', dash: [4, 3], width: 1 }], xlim: [0.5, 5.5], ylim: [0, 1.05] });
+    L.table(tab, ['Component', 'λ', 'PoV', 'cumulative', 'eigenvector'], e.values.map((v, i) => [i + 1, v.toFixed(4), (v / tot).toFixed(4), cum[i].toFixed(4), '(' + e.vectors[i].map((w) => w.toFixed(3)).join(', ') + ')']));
+    L.metrics([{ label: 'PoV with k = ' + k, value: (100 * cum[k - 1]).toFixed(2), unit: '%', ok: cum[k - 1] >= 0.9 }, { label: 'Reconstruction MSE', value: rec.toFixed(4), sub: 'Σ discarded λ = ' + ML.sum(e.values.slice(k)).toFixed(4) }, { label: 'k for ≥ 90 %', value: cum.findIndex((c) => c >= 0.9) + 1 }]);
+    return;
+  }
+  let X = getXY(); if (X.length < 2) return; if (cStd.v) X = standardise(X);
+  const c = ML.covMatrix(X, 1), e = ML.eigSym(c.cov), m = c.mean, tot = e.values[0] + e.values[1];
+  const ax = (k, col, lab) => { const s = 2 * Math.sqrt(Math.max(e.values[k], 0)), v = e.vectors[k]; return { type: 'line', x: [m[0] - s * v[0], m[0] + s * v[0]], y: [m[1] - s * v[1], m[1] + s * v[1]], color: col, width: 3, label: lab }; };
+  p2.draw({ opts: { xlabel: cStd.v ? 'x₁ (standardised)' : 'x₁', ylabel: cStd.v ? 'x₂ (standardised)' : 'x₂' }, series: [{ type: 'scatter', x: X.map((p) => p[0]), y: X.map((p) => p[1]), color: '#868e96', size: X.length < 20 ? 5 : 2.5, label: 'data' }, ax(0, '#e8590c', 'w₁ (PC1)'), ax(1, '#2f9e44', 'w₂ (PC2)'), { type: 'scatter', x: [m[0]], y: [m[1]], color: '#212529', size: 5, marker: 'x', label: 'mean m' }] });
+  const w = e.vectors[0], R = X.map((x) => { const z = (x[0] - m[0]) * w[0] + (x[1] - m[1]) * w[1]; return [m[0] + z * w[0], m[1] + z * w[1]]; });
+  const lines = []; X.slice(0, 120).forEach((x, i) => { lines.push({ type: 'line', x: [x[0], R[i][0]], y: [x[1], R[i][1]], color: '#ced4da', width: 1 }); });
+  pz.draw({ opts: { xlabel: 'x₁', ylabel: 'x₂' }, series: lines.concat([{ type: 'scatter', x: X.map((p) => p[0]), y: X.map((p) => p[1]), color: '#868e96', size: X.length < 20 ? 5 : 2.5, label: 'x' }, { type: 'scatter', x: R.map((p) => p[0]), y: R.map((p) => p[1]), color: '#e8590c', size: X.length < 20 ? 5 : 2.5, label: 'x̂ = m + z₁w₁' }]) });
+  pS.draw({ series: [{ type: 'bar', labels: ['PC1', 'PC2'], y: e.values, colors: ['#e8590c', '#2f9e44'], valueLabels: e.values.map((v) => v.toFixed(3) + ' (' + (100 * v / tot).toFixed(1) + '%)') }], ylim: [0, e.values[0] * 1.2] });
+  L.table(tab, ['', 'value'], [
+    ['mean m', '(' + m.map((v) => v.toFixed(4)).join(', ') + ')'],
+    ['covariance S (÷(N−1))', '[[' + c.cov[0].map((v) => v.toFixed(4)).join(', ') + '], [' + c.cov[1].map((v) => v.toFixed(4)).join(', ') + ']]'],
+    ['λ₁, λ₂', e.values.map((v) => v.toFixed(4)).join(', ')],
+    ['w₁ (PC1)', '(' + e.vectors[0].map((v) => v.toFixed(4)).join(', ') + '), angle ' + angle(e.vectors[0]).toFixed(2) + '°'],
+    ['w₂ (PC2)', '(' + e.vectors[1].map((v) => v.toFixed(4)).join(', ') + ')'],
+    ['first principal components z₁ = w₁ᵀ(x − m)', X.slice(0, 10).map((x) => ((x[0] - m[0]) * w[0] + (x[1] - m[1]) * w[1]).toFixed(3)).join(', ') + (X.length > 10 ? ' …' : '')]
+  ]);
+  L.metrics([{ label: 'λ₁', value: e.values[0].toFixed(4) }, { label: 'λ₂', value: e.values[1].toFixed(4) }, { label: 'PoV of PC1', value: (100 * e.values[0] / tot).toFixed(2), unit: '%' }, { label: 'Angle of w₁', value: angle(e.vectors[0]).toFixed(2), unit: '°', sub: 'from the x₁ axis, 0–180°' }]);
+});
+
+const cP = ML.covMatrix(PT, 1), eP = ML.eigSym(cP.cov);
+const pv = (v, u) => `<span class="pv">${v}${u ? ' ' + u : ''}</span>`;
+const ptxt = 'x = ' + PT.map((p) => p[0]).join(', ') + '; y = ' + PT.map((p) => p[1]).join(', ');
+Gate.checkpoint({ id: 'e06', tasks: [
+  { html: `For the data ${pv(ptxt)}, what is the largest eigenvalue λ₁ of the sample covariance matrix (divisor N − 1)?`, answer: eP.values[0], tol: 0.01, unit: '' },
+  { html: `What is the angle of the first principal direction w₁, measured from the x-axis (between 0° and 180°)?`, answer: angle(eP.vectors[0]), abs: 0.2, unit: '°' },
+  { html: `What proportion of the variance does the first principal component explain?`, answer: 100 * eP.values[0] / (eP.values[0] + eP.values[1]), abs: 0.05, unit: '%' }
+], mcq: [
+  { q: 'The principal components are…', opts: ['the eigenvectors of the covariance matrix, ordered by eigenvalue', 'the original features with the largest means', 'the class means', 'the rows of the data matrix'], a: 0 },
+  { q: 'If one feature is measured in mm and the other in km, PCA on the raw covariance will…', opts: ['be unaffected', 'be dominated by the feature with the larger numerical variance — so standardise first', 'fail to converge', 'give negative eigenvalues'], a: 1 }
+] });
+</script>
+</body>
+</html>

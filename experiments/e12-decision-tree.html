@@ -1,0 +1,113 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>E12 · Decision Trees — ML Virtual Lab</title>
+<link rel="stylesheet" href="../assets/css/lab.css">
+</head>
+<body>
+<main id="lab"></main>
+<section class="notes">
+  <div class="note">
+    <h2>Theory</h2>
+    <p>A <b>univariate decision tree</b> splits on one attribute at a time (xⱼ &gt; w<sub>m0</sub>), so its regions are axis-aligned rectangles. A split is chosen to make the children as <b>pure</b> as possible. For a node m with class proportions p<sub>i</sub>:</p>
+    <span class="eq">Entropy  I<sub>m</sub> = −Σᵢ pᵢ log₂ pᵢ     Gini  = 1 − Σᵢ pᵢ²     Misclassification = 1 − maxᵢ pᵢ</span>
+    <p>The best split minimises the weighted impurity of the children, i.e. maximises the <b>information gain</b> I<sub>parent</sub> − Σⱼ (Nⱼ/N) I<sub>j</sub>. Splitting continues until nodes are pure.</p>
+    <p><b>Pruning</b> controls over-fitting. <i>Pre-pruning</i> stops early: maximum depth, minimum samples per leaf, or impurity below a threshold θ<sub>I</sub>. <i>Post-pruning</i> grows the full tree and then replaces subtrees by leaves if that does not increase error on a pruning set.</p>
+    <p><b>Rule extraction</b>: every path from the root to a leaf is an IF-THEN rule — trees are interpretable.</p>
+  </div>
+  <div class="note">
+    <h2>Procedure</h2>
+    <ol>
+      <li>Two moons, entropy, unlimited depth: training accuracy reaches 100 %. What happens to the test accuracy?</li>
+      <li>Limit the depth to 1, 2, 3, 4… and read the accuracy-vs-depth plot. Which depth would you choose?</li>
+      <li>Raise θ<sub>I</sub> or the minimum leaf size and watch the tree shrink.</li>
+      <li>Read the extracted rules. Try XOR: why does a greedy tree need depth 2 even though one split looks useless?</li>
+    </ol>
+  </div>
+</section>
+<footer class="foot">Machine Learning Virtual Lab · Dept. of ETE, SIT Tumakuru</footer>
+<script src="../assets/js/ml.js"></script>
+<script src="../assets/js/plot.js"></script>
+<script src="../assets/js/ui.js"></script>
+<script src="../assets/js/gate.js"></script>
+<script>
+Gate.guard('e12');
+const L = Lab.init({
+  code: 'E12', title: 'Decision Trees — Impurity, Splits, Pruning & Rule Extraction', unit: 'Unit 4', lectures: '31–34',
+  co: 'CO2, CO3', abl: 'Decision trees',
+  intro: 'Grow a univariate classification tree on 2-D data. Compare impurity measures, control complexity with depth, leaf size and the impurity threshold, and read the tree as a set of IF-THEN rules.'
+});
+L.group('Data');
+const cDs = L.select('ds', 'Dataset', [['moons', 'Two moons'], ['xor', 'XOR'], ['circles', 'Circles'], ['blobs', 'Three blobs']], 'moons');
+const cN = L.slider('N', 'Points', { min: 50, max: 600, step: 10, value: 300 });
+const cNs = L.slider('ns', 'Noise', { min: 0, max: 0.6, step: 0.01, value: 0.25, fmt: (v) => v.toFixed(2) });
+L.button('New random data', () => L.newData(), 'ghost');
+L.group('Tree');
+const cI = L.radio('imp', 'Impurity', [['ent', 'Entropy'], ['gini', 'Gini'], ['mis', 'Misclass.']], 'ent');
+const cDep = L.slider('dep', 'Maximum depth', { min: 1, max: 15, step: 1, value: 15 });
+const cMin = L.slider('minl', 'Minimum samples per leaf', { min: 1, max: 40, step: 1, value: 1 });
+const cTh = L.slider('th', 'Impurity threshold θ_I (pre-pruning)', { min: 0, max: 0.8, step: 0.01, value: 0, fmt: (v) => v.toFixed(2) });
+
+const pR = L.plot('Decision regions (training points)', { xlabel: 'x₁', ylabel: 'x₂', equal: true, legend: 'tr' });
+const pA = L.plot('Accuracy vs maximum depth', { xlabel: 'maximum depth', ylabel: 'accuracy (%)', legend: 'br' });
+const rules = L.panel('Extracted IF-THEN rules', true);
+
+const IMP = { ent: (p) => -ML.sum(p.filter((q) => q > 0).map((q) => q * ML.log2(q))), gini: (p) => 1 - ML.sum(p.map((q) => q * q)), mis: (p) => 1 - Math.max(...p) };
+function props(y, K) { const c = new Array(K).fill(0); y.forEach((v) => c[v]++); return c.map((v) => v / (y.length || 1)); }
+function grow(X, y, K, o, depth) {
+  const p = props(y, K), imp = IMP[o.imp](p), node = { n: y.length, p, cls: p.indexOf(Math.max(...p)), imp };
+  if (depth >= o.maxDepth || imp <= o.th || y.length < 2 * o.minLeaf) return node;
+  let best = null;
+  for (let j = 0; j < 2; j++) {
+    const idx = X.map((_, i) => i).sort((a, b) => X[a][j] - X[b][j]);
+    const left = new Array(K).fill(0), right = new Array(K).fill(0); y.forEach((v) => right[v]++);
+    for (let q = 0; q < idx.length - 1; q++) {
+      left[y[idx[q]]]++; right[y[idx[q]]]--;
+      const nl = q + 1, nr = idx.length - nl; if (nl < o.minLeaf || nr < o.minLeaf) continue;
+      const a = X[idx[q]][j], b = X[idx[q + 1]][j]; if (b - a < 1e-12) continue;
+      const e = (nl * IMP[o.imp](left.map((c) => c / nl)) + nr * IMP[o.imp](right.map((c) => c / nr))) / idx.length;
+      if (!best || e < best.e - 1e-12) best = { e, j, t: (a + b) / 2 };
+    }
+  }
+  if (!best || imp - best.e <= 1e-12) return node;
+  const L1 = [], R1 = []; X.forEach((x, i) => (x[best.j] <= best.t ? L1 : R1).push(i));
+  node.j = best.j; node.t = best.t; node.gain = imp - best.e;
+  node.l = grow(L1.map((i) => X[i]), L1.map((i) => y[i]), K, o, depth + 1); node.r = grow(R1.map((i) => X[i]), R1.map((i) => y[i]), K, o, depth + 1);
+  return node;
+}
+const pred = (node, x) => (node.l ? pred(x[node.j] <= node.t ? node.l : node.r, x) : node.cls);
+const prob = (node, x) => (node.l ? prob(x[node.j] <= node.t ? node.l : node.r, x) : node.p);
+function stats(node) { if (!node.l) return { leaves: 1, depth: 0 }; const a = stats(node.l), b = stats(node.r); return { leaves: a.leaves + b.leaves, depth: 1 + Math.max(a.depth, b.depth) }; }
+function extract(node, conds, out) { if (!node.l) { out.push({ conds: conds.slice(), cls: node.cls, n: node.n, pur: Math.max(...node.p) }); return out; } const v = 'x' + (node.j === 0 ? '₁' : '₂'); extract(node.l, conds.concat([v + ' ≤ ' + node.t.toFixed(3)]), out); extract(node.r, conds.concat([v + ' > ' + node.t.toFixed(3)]), out); return out; }
+function data() { const r = ML.RNG(Gate.seed('e12') + cDs.v.length * 7 + L.seed), d = ML.dataset(cDs.v, cN.v, cDs.v === 'blobs' ? 0.9 + cNs.v * 2 : cNs.v * (cDs.v === 'xor' ? 1 : 0.6), r, { k: 3 }); return { d, s: ML.split(d.X, d.y, 0.6, r) }; }
+L.onUpdate(() => {
+  const { d, s } = data(), K = Math.max(...d.y) + 1, o = { imp: cI.v, maxDepth: cDep.v, minLeaf: cMin.v, th: cTh.v }, T = grow(s.Xtr, s.ytr, K, o, 0), b = ML.bounds(d.X, 0.4);
+  pR.draw({ series: [ML.regions((a, c) => prob(T, [a, c]), b.x, b.y, 140, 110, K)].concat(ML.scatterByClass(s.Xtr, s.ytr, { size: 3 })), xlim: b.x, ylim: b.y });
+  const R = extract(T, [], []), st = stats(T);
+  rules.innerHTML = '<ol style="margin:0;padding-left:22px;font-size:13.5px;columns:2;column-gap:28px">' + R.slice(0, 40).map((r) => `<li>IF ${r.conds.length ? r.conds.join(' AND ') : 'TRUE'} THEN <b style="color:${ML.CLS[r.cls]}">C${r.cls + 1}</b> <span style="color:#868e96">(${r.n} pts, ${(100 * r.pur).toFixed(0)}% pure)</span></li>`).join('') + '</ol>' + (R.length > 40 ? `<p style="font-size:13px;color:#868e96">… ${R.length - 40} more rules</p>` : '');
+  L.metrics([{ label: 'Training accuracy', value: (100 * ML.accuracy(s.Xtr.map((x) => pred(T, x)), s.ytr)).toFixed(1), unit: '%' }, { label: 'Test accuracy', value: (100 * ML.accuracy(s.Xte.map((x) => pred(T, x)), s.yte)).toFixed(1), unit: '%' },
+    { label: 'Leaves (rules)', value: st.leaves }, { label: 'Depth', value: st.depth }, { label: 'Root split', value: T.l ? 'x' + (T.j + 1) + ' ≤ ' + T.t.toFixed(3) : '—', sub: T.l ? 'gain ' + T.gain.toFixed(4) : '' }]);
+});
+L.onHeavy(() => {
+  const { d, s } = data(), K = Math.max(...d.y) + 1, ds = [], tr = [], te = [];
+  for (let dep = 1; dep <= 15; dep++) { const T = grow(s.Xtr, s.ytr, K, { imp: cI.v, maxDepth: dep, minLeaf: cMin.v, th: cTh.v }, 0); ds.push(dep); tr.push(100 * ML.accuracy(s.Xtr.map((x) => pred(T, x)), s.ytr)); te.push(100 * ML.accuracy(s.Xte.map((x) => pred(T, x)), s.yte)); }
+  pA.draw({ series: [{ type: 'line', x: ds, y: tr, color: '#1f6feb', width: 2, markers: 3, label: 'training' }, { type: 'line', x: ds, y: te, color: '#e8590c', width: 2, markers: 3, label: 'test' }, { type: 'vline', x: cDep.v, color: '#adb5bd', dash: [3, 3], width: 1 }], ylim: [40, 101] });
+});
+
+const P = { c: Gate.pick('e12', 'c', [[9, 5], [6, 10], [12, 4], [7, 7], [10, 6], [3, 9]]), s: Gate.pick('e12', 's', [[[6, 1], [3, 4]], [[2, 7], [4, 3]], [[8, 2], [4, 2]], [[5, 0], [2, 7]], [[7, 3], [3, 3]], [[1, 6], [2, 3]]]) };
+const pv = (v, u) => `<span class="pv">${v}${u ? ' ' + u : ''}</span>`;
+const ent = (a, b) => IMP.ent([a / (a + b), b / (a + b)]);
+const par = [P.s[0][0] + P.s[1][0], P.s[0][1] + P.s[1][1]], Np = par[0] + par[1];
+const gain = ent(par[0], par[1]) - ((P.s[0][0] + P.s[0][1]) / Np) * ent(P.s[0][0], P.s[0][1]) - ((P.s[1][0] + P.s[1][1]) / Np) * ent(P.s[1][0], P.s[1][1]);
+Gate.checkpoint({ id: 'e12', tasks: [
+  { html: `A node holds ${pv(P.c[0])} examples of class A and ${pv(P.c[1])} of class B. What is its entropy (bits)?`, answer: ent(P.c[0], P.c[1]), abs: 0.002, unit: 'bits' },
+  { html: `What is its Gini impurity?`, answer: IMP.gini([P.c[0] / (P.c[0] + P.c[1]), P.c[1] / (P.c[0] + P.c[1])]), abs: 0.002, unit: '' },
+  { html: `A split sends ${pv(P.s[0][0] + ' A + ' + P.s[0][1] + ' B')} to the left child and ${pv(P.s[1][0] + ' A + ' + P.s[1][1] + ' B')} to the right child. What is the information gain (entropy-based, bits)?`, answer: gain, abs: 0.002, unit: 'bits' }
+], mcq: [
+  { q: 'A fully grown tree (pure leaves) on noisy data usually…', opts: ['has the best test accuracy', 'over-fits: 100 % training accuracy but lower test accuracy', 'under-fits', 'cannot be converted to rules'], a: 1 },
+  { q: 'Why are univariate trees considered interpretable?', opts: ['They use neural activations', 'Each root-to-leaf path is an IF-THEN rule on single attributes', 'They have no parameters', 'They always have depth 1'], a: 1 }
+] });
+</script>
+</body>
+</html>

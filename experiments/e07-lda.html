@@ -1,0 +1,97 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>E7 · Linear Discriminant Analysis — ML Virtual Lab</title>
+<link rel="stylesheet" href="../assets/css/lab.css">
+</head>
+<body>
+<main id="lab"></main>
+<section class="notes">
+  <div class="note">
+    <h2>Theory</h2>
+    <p>LDA is a <i>supervised</i> dimensionality reduction: find w so that, after projection z = wᵀx, the class means are far apart and each class is compact. With class means m₁, m₂, the within-class scatter S<sub>W</sub> = S₁ + S₂ (Sᵢ = Σ<sub>t∈Cᵢ</sub>(xᵗ − mᵢ)(xᵗ − mᵢ)ᵀ) and between-class scatter S<sub>B</sub> = (m₁ − m₂)(m₁ − m₂)ᵀ, the <b>Fisher criterion</b> is</p>
+    <span class="eq">J(w) = (wᵀ(m₁ − m₂))² / (wᵀ S<sub>W</sub> w) = wᵀS<sub>B</sub>w / wᵀS<sub>W</sub>w</span>
+    <p>It is maximised by</p>
+    <span class="eq">w = c · S<sub>W</sub>⁻¹ (m₁ − m₂),    J<sub>max</sub> = (m₁ − m₂)ᵀ S<sub>W</sub>⁻¹ (m₁ − m₂)</span>
+    <p>For K classes, w generalises to the leading eigenvectors of S<sub>W</sub>⁻¹S<sub>B</sub>; since S<sub>B</sub> has rank ≤ K − 1, at most K − 1 useful dimensions exist. PCA ignores the labels and may pick a direction along which the classes overlap.</p>
+  </div>
+  <div class="note">
+    <h2>Procedure</h2>
+    <ol>
+      <li>Default data: the largest spread is <i>along</i> the classes, so PC1 (orange) mixes them; LDA (purple) separates them. Compare the two projected histograms.</li>
+      <li>Rotate the shared covariance and move the means; the Fisher direction is generally not parallel to m₁ − m₂.</li>
+      <li>On the J(θ) plot, confirm that J peaks at the Fisher angle.</li>
+      <li>Make the covariance isotropic: now w ∥ (m₁ − m₂). Why?</li>
+    </ol>
+  </div>
+</section>
+<footer class="foot">Machine Learning Virtual Lab · Dept. of ETE, SIT Tumakuru</footer>
+<script src="../assets/js/ml.js"></script>
+<script src="../assets/js/plot.js"></script>
+<script src="../assets/js/ui.js"></script>
+<script src="../assets/js/gate.js"></script>
+<script>
+Gate.guard('e07');
+const L = Lab.init({
+  code: 'E7', title: 'Linear Discriminant Analysis (Fisher) vs PCA', unit: 'Unit 3', lectures: '21',
+  co: 'CO3', abl: 'Dimensionality reduction',
+  intro: 'Compute the within- and between-class scatter of two labelled classes, find the Fisher direction that maximises class separation, and compare the 1-D projections on LDA and on the first principal component.'
+});
+L.group('Classes');
+const cD = L.slider('d', 'Distance between means', { min: 0, max: 5, step: 0.1, value: 2.2, fmt: (v) => v.toFixed(1) });
+const cMA = L.slider('ma', 'Direction of m₂ − m₁', { min: 0, max: 180, step: 1, value: 90, unit: '°' });
+const cS1 = L.slider('s1', 'Within-class std (major)', { min: 0.2, max: 3, step: 0.1, value: 2.2, fmt: (v) => v.toFixed(1) });
+const cS2 = L.slider('s2', 'Within-class std (minor)', { min: 0.1, max: 3, step: 0.1, value: 0.5, fmt: (v) => v.toFixed(1) });
+const cCA = L.slider('ca', 'Covariance orientation', { min: 0, max: 180, step: 1, value: 20, unit: '°' });
+const cN = L.slider('N', 'Points per class', { min: 10, max: 400, step: 10, value: 150 });
+L.button('New random data', () => L.newData(), 'ghost');
+
+const pD = L.plot('Data with Fisher (LDA) and PC1 directions', { xlabel: 'x₁', ylabel: 'x₂', equal: true, legend: 'tr' });
+const pJ = L.plot('Fisher criterion J(θ) for every projection direction', { xlabel: 'direction θ (°)', ylabel: 'J(θ)', legend: 'tr' });
+const pH1 = L.plot('Projection on the LDA direction', { xlabel: 'z = wᵀx', ylabel: 'count', legend: 'tr' });
+const pH2 = L.plot('Projection on PC1 (labels ignored)', { xlabel: 'z = w₁ᵀx', ylabel: 'count', legend: 'tr' });
+const tab = L.panel('Scatter matrices and directions', true);
+
+function gen(rng) {
+  const a = cCA.v * Math.PI / 180, ma = cMA.v * Math.PI / 180, h = cD.v / 2, ms = [[-h * Math.cos(ma), -h * Math.sin(ma)], [h * Math.cos(ma), h * Math.sin(ma)]], X = [], y = [];
+  ms.forEach((m, k) => { for (let i = 0; i < cN.v; i++) { const u = cS1.v * rng.normal(), v = cS2.v * rng.normal(); X.push([m[0] + u * Math.cos(a) - v * Math.sin(a), m[1] + u * Math.sin(a) + v * Math.cos(a)]); y.push(k); } });
+  return { X, y };
+}
+function fisher(X, y) {
+  const m = [0, 1].map((k) => { const P = X.filter((_, i) => y[i] === k); return [ML.mean(P.map((p) => p[0])), ML.mean(P.map((p) => p[1]))]; });
+  const Sw = [[0, 0], [0, 0]]; X.forEach((x, i) => { const d = [x[0] - m[y[i]][0], x[1] - m[y[i]][1]]; Sw[0][0] += d[0] * d[0]; Sw[0][1] += d[0] * d[1]; Sw[1][0] += d[1] * d[0]; Sw[1][1] += d[1] * d[1]; });
+  const dm = [m[0][0] - m[1][0], m[0][1] - m[1][1]], Si = ML.inv2(Sw), w = [Si[0][0] * dm[0] + Si[0][1] * dm[1], Si[1][0] * dm[0] + Si[1][1] * dm[1]], n = Math.hypot(w[0], w[1]);
+  const J = (v) => Math.pow(v[0] * dm[0] + v[1] * dm[1], 2) / (v[0] * (Sw[0][0] * v[0] + Sw[0][1] * v[1]) + v[1] * (Sw[1][0] * v[0] + Sw[1][1] * v[1]));
+  return { m, Sw, dm, w: [w[0] / n, w[1] / n], J };
+}
+const ang = (v) => (((Math.atan2(v[1], v[0]) * 180 / Math.PI) % 180) + 180) % 180;
+function hist2(z, y, nb) { const lo = Math.min(...z), hi = Math.max(...z), w = (hi - lo) / nb || 1, h = [new Array(nb).fill(0), new Array(nb).fill(0)]; z.forEach((v, i) => { h[y[i]][Math.min(nb - 1, Math.floor((v - lo) / w))]++; }); return { x: h[0].map((_, i) => lo + (i + 0.5) * w), h, w }; }
+L.onUpdate(() => {
+  const d = gen(L.rng(1)), f = fisher(d.X, d.y), pc = ML.eigSym(ML.covMatrix(d.X, 1).cov).vectors[0], c = [(f.m[0][0] + f.m[1][0]) / 2, (f.m[0][1] + f.m[1][1]) / 2], R = 5;
+  const line = (v, col, lab) => ({ type: 'line', x: [c[0] - R * v[0], c[0] + R * v[0]], y: [c[1] - R * v[1], c[1] + R * v[1]], color: col, width: 2.5, label: lab });
+  pD.draw({ series: ML.scatterByClass(d.X, d.y, { size: 2.5, labels: ['C₁', 'C₂'] }).concat([line(f.w, '#7048e8', 'LDA w ∝ S_W⁻¹(m₁ − m₂)'), line(pc, '#e67700', 'PC1'), { type: 'scatter', x: f.m.map((m) => m[0]), y: f.m.map((m) => m[1]), color: '#212529', size: 6, marker: 'x', label: 'class means' }]), xlim: [-6, 6], ylim: [-5, 5] });
+  const th = ML.linspace(0, 180, 361), Jv = th.map((t) => f.J([Math.cos(t * Math.PI / 180), Math.sin(t * Math.PI / 180)]));
+  pJ.draw({ series: [{ type: 'line', x: th, y: Jv, color: '#1f6feb', width: 2, label: 'J(θ)' }, { type: 'vline', x: ang(f.w), color: '#7048e8', dash: [4, 3], width: 1.5 }, { type: 'vline', x: ang(pc), color: '#e67700', dash: [4, 3], width: 1.5 }], xlim: [0, 180] });
+  [[pH1, f.w], [pH2, pc]].forEach(([p, v]) => { const z = d.X.map((x) => x[0] * v[0] + x[1] * v[1]), h = hist2(z, d.y, 40); p.draw({ series: [{ type: 'bar', x: h.x, y: h.h[0], color: ML.CLS[0], barWidth: 0.9, label: 'C₁' }, { type: 'bar', x: h.x, y: h.h[1], color: 'rgba(232,89,12,.65)', barWidth: 0.9, label: 'C₂' }] }); });
+  const sep = (v) => { const z = [0, 1].map((k) => d.X.filter((_, i) => d.y[i] === k).map((x) => x[0] * v[0] + x[1] * v[1])); return Math.abs(ML.mean(z[0]) - ML.mean(z[1])) / Math.sqrt((ML.variance(z[0]) + ML.variance(z[1])) / 2); };
+  L.table(tab, ['', 'value'], [['m₁, m₂', f.m.map((m) => '(' + m.map((v) => v.toFixed(3)).join(', ') + ')').join('  ')], ['S_W', '[[' + f.Sw[0].map((v) => v.toFixed(2)).join(', ') + '], [' + f.Sw[1].map((v) => v.toFixed(2)).join(', ') + ']]'],
+    ['w (unit)', '(' + f.w.map((v) => v.toFixed(4)).join(', ') + '), θ = ' + ang(f.w).toFixed(2) + '°'], ['PC1', '(' + pc.map((v) => v.toFixed(4)).join(', ') + '), θ = ' + ang(pc).toFixed(2) + '°']]);
+  L.metrics([{ label: 'Fisher angle', value: ang(f.w).toFixed(1), unit: '°' }, { label: 'J(w) max', value: f.J(f.w).toExponential(3) }, { label: 'Separation on LDA', value: sep(f.w).toFixed(2), unit: 'σ', ok: true }, { label: 'Separation on PC1', value: sep(pc).toFixed(2), unit: 'σ', ok: sep(pc) > 2 }]);
+});
+
+const P = { m1: Gate.pick('e07', 'm1', [[1, 2], [0, 0], [2, 1], [-1, 1]]), dm: Gate.pick('e07', 'dm', [[3, 1], [2, -2], [4, 2], [1, 3], [3, -1]]), Sw: Gate.pick('e07', 'Sw', [[4, 1, 2], [3, -1, 2], [5, 2, 3], [2, 0.5, 4]]), K: Gate.pick('e07', 'K', [3, 4, 5, 10]) };
+const m2 = [P.m1[0] + P.dm[0], P.m1[1] + P.dm[1]], SwP = [[P.Sw[0], P.Sw[1]], [P.Sw[1], P.Sw[2]]], SiP = ML.inv2(SwP), d12 = [P.m1[0] - m2[0], P.m1[1] - m2[1]];
+const wP = [SiP[0][0] * d12[0] + SiP[0][1] * d12[1], SiP[1][0] * d12[0] + SiP[1][1] * d12[1]], JP = d12[0] * wP[0] + d12[1] * wP[1];
+const pv = (v, u) => `<span class="pv">${v}${u ? ' ' + u : ''}</span>`;
+Gate.checkpoint({ id: 'e07', tasks: [
+  { html: `m₁ = ${pv('(' + P.m1.join(', ') + ')')}, m₂ = ${pv('(' + m2.join(', ') + ')')}, S<sub>W</sub> = ${pv('[[' + P.Sw[0] + ', ' + P.Sw[1] + '], [' + P.Sw[1] + ', ' + P.Sw[2] + ']]')}. Compute w = S<sub>W</sub>⁻¹(m₁ − m₂). What is its direction angle from the x₁-axis, in 0–180°?`, answer: ang(wP), abs: 0.3, unit: '°' },
+  { html: `What is the maximum value of the Fisher criterion, J = (m₁ − m₂)ᵀ S<sub>W</sub>⁻¹ (m₁ − m₂)?`, answer: JP, tol: 0.01, unit: '' },
+  { html: `With K = ${pv(P.K)} classes in a 20-dimensional input space, what is the maximum number of useful LDA dimensions?`, answer: P.K - 1, abs: 0, unit: '' }
+], mcq: [
+  { q: 'The main difference between PCA and LDA is…', opts: ['PCA uses labels, LDA does not', 'LDA uses class labels to maximise separation; PCA maximises total variance without labels', 'both give the same directions', 'LDA only works for one class'], a: 1 },
+  { q: 'If S_W is a multiple of the identity (isotropic classes), the Fisher direction is…', opts: ['parallel to m₁ − m₂', 'perpendicular to m₁ − m₂', 'the first PC always', 'undefined'], a: 0 }
+] });
+</script>
+</body>
+</html>
